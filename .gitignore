@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.vsix
+.smoke-token
+# credentials — never commit
+.env
+.env.*
+*cred*.txt
+*token*.txt
+token.json
