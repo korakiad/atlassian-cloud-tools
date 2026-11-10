@@ -1,7 +1,7 @@
 // Offline tests for section-aware storage editing. Run: npm test
 import assert from "node:assert/strict";
 import { applyEdits, outline, markdownToStorage, sectionStorage } from "../src/core/storage";
-import { pageIdFrom } from "../src/core/tools";
+import { countMatches, pageIdFrom, storageText, TOOLS } from "../src/core/tools";
 
 const MACRO = `<ac:structured-macro ac:name="info" ac:schema-version="1" ac:macro-id="m1"><ac:rich-text-body><p>Keep&nbsp;me &amp; my <ri:user ri:account-id="abc"/></p></ac:rich-text-body></ac:structured-macro>`;
 const PAGE =
@@ -86,6 +86,28 @@ t("pageIdFrom: id, page / blog / tiny-link URLs (ids checked against a real Clou
   assert.equal(pageIdFrom({ pageId: `${site}/spaces/ENG/pages/655479` }), "655479"); // URL passed as pageId
   assert.throws(() => pageIdFrom({ url: "https://wiki.old.example/display/ENG/Some+Title" }));
   assert.throws(() => pageIdFrom({}));
+});
+
+t("inline comment anchor: page text ignores tags / markers, decodes entities, counts matches", () => {
+  const s = `<h1>Alpha</h1><p>hello world one. <ac:inline-comment-marker ac:ref="x">hello <strong>world</strong></ac:inline-comment-marker> two &amp; three.</p>` +
+    `<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">ts</ac:parameter><ac:plain-text-body><![CDATA[hello world < b]]></ac:plain-text-body></ac:structured-macro>`;
+  const text = storageText(s);
+  assert.equal(text, "Alphahello world one. hello world two & three."); // code macro body and parameters are not anchorable
+  assert.equal(countMatches(text, "hello world"), 2);
+  assert.equal(countMatches(text, "two & three"), 1);
+  assert.equal(countMatches(text, "missing"), 0);
+  assert.equal(countMatches("aaaa", "aa"), 2); // non-overlapping
+  assert.equal(countMatches(text, ""), 0);
+});
+
+t("tool manifest: unique names / reference names, write tools are flagged", () => {
+  assert.equal(new Set(TOOLS.map((x) => x.name)).size, TOOLS.length);
+  assert.equal(new Set(TOOLS.map((x) => x.toolReferenceName)).size, TOOLS.length);
+  for (const name of ["confluence_set_labels", "confluence_move_page", "confluence_archive_page", "confluence_delete_content",
+    "confluence_restore_version", "confluence_upload_attachment", "confluence_create_content"])
+    assert.equal(TOOLS.find((x) => x.name === name)?.readOnly, false, name);
+  for (const name of ["confluence_get_page_info", "confluence_get_comments", "confluence_list_attachments"])
+    assert.equal(TOOLS.find((x) => x.name === name)?.readOnly, true, name);
 });
 
 console.log(`${n} tests passed`);

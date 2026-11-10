@@ -412,7 +412,7 @@
           "read"
         ],
         "userDescription": "Confluence: Get page",
-        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits.",
+        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits. version=N reads an older version (numbers from confluence_get_page_info); draft=true reads the unpublished draft of a page.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -423,6 +423,14 @@
             "url": {
               "type": "string",
               "description": "Confluence Cloud page / blog post URL or tiny link"
+            },
+            "version": {
+              "type": "number",
+              "description": "Read this historical version number instead of the current one"
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "Read the unpublished draft (pending edits) instead of the published version"
             },
             "outline": {
               "type": "boolean",
@@ -472,7 +480,7 @@
           "read"
         ],
         "userDescription": "Confluence: List children",
-        "modelDescription": "List the direct children of a Confluence page or folder (id, type, title). Children can be pages, folders, whiteboards, databases or embeds; only pages can be read with confluence_get_page. If nextCursor is returned there are more: call again with cursor.",
+        "modelDescription": "List the direct children of a Confluence page or folder (id, type, title). Children can be pages, folders, whiteboards, databases or embeds; only pages can be read with confluence_get_page. Set depth (2-10) to list the whole subtree instead: each item then has depth and parentId. If nextCursor is returned there are more: call again with cursor.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -480,9 +488,140 @@
               "type": "string",
               "description": "Parent page id or Cloud page URL (a folder id works too)"
             },
+            "depth": {
+              "type": "number",
+              "description": "1 (default) = direct children only; 2-10 = descendants down to that depth"
+            },
             "limit": {
               "type": "number",
               "description": "Max children per call (1-250, default 100)"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor from a previous call"
+            }
+          },
+          "required": [
+            "pageId"
+          ]
+        }
+      },
+      {
+        "name": "confluence_get_page_info",
+        "displayName": "Confluence: Page info (path, labels, versions)",
+        "toolReferenceName": "confluencePageInfo",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "read"
+        ],
+        "userDescription": "Confluence: Page info (path, labels, versions)",
+        "modelDescription": "Metadata of a Confluence page or blog post without its body: title, status, space, ancestors (the path from the space root down to the parent), labels, and the latest versions (number, author, date, message). Read an older version's content with confluence_get_page version=N; roll back with confluence_restore_version.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "versionLimit": {
+              "type": "number",
+              "description": "How many versions to list, newest first (0-50, default 5)"
+            },
+            "versionCursor": {
+              "type": "string",
+              "description": "nextVersionCursor from a previous call"
+            }
+          },
+          "required": [
+            "pageId"
+          ]
+        }
+      },
+      {
+        "name": "confluence_get_comments",
+        "displayName": "Confluence: Get comments",
+        "toolReferenceName": "confluenceComments",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "read"
+        ],
+        "userDescription": "Confluence: Get comments",
+        "modelDescription": "Read the comments of a Confluence page or blog post as markdown: footer comments (below the page) and inline comments (anchored to highlighted text, returned in highlighted), each with its replies. Reply with confluence_add_comment parentCommentId.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "kind": {
+              "type": "string",
+              "description": "footer, inline or all (default)",
+              "enum": [
+                "all",
+                "footer",
+                "inline"
+              ]
+            },
+            "includeReplies": {
+              "type": "boolean",
+              "description": "Fetch the replies of each comment (default true)"
+            },
+            "includeResolved": {
+              "type": "boolean",
+              "description": "Include resolved inline comments (default true)"
+            },
+            "limit": {
+              "type": "number",
+              "description": "Max top-level comments per kind (1-100, default 25)"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor from a previous call; needs kind=footer or kind=inline"
+            }
+          },
+          "required": [
+            "pageId"
+          ]
+        }
+      },
+      {
+        "name": "confluence_list_attachments",
+        "displayName": "Confluence: List attachments",
+        "toolReferenceName": "confluenceAttachments",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "read"
+        ],
+        "userDescription": "Confluence: List attachments",
+        "modelDescription": "List the files attached to a Confluence page or blog post (title, media type, size, version, download URL). Filter by exact filename or media type. In storage XHTML an attachment is referenced as <ri:attachment ri:filename=\"name.png\"/>.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "filename": {
+              "type": "string",
+              "description": "Exact file name to look for"
+            },
+            "mediaType": {
+              "type": "string",
+              "description": "Media type filter, e.g. image/png"
+            },
+            "limit": {
+              "type": "number",
+              "description": "Max attachments per call (1-250, default 50)"
             },
             "cursor": {
               "type": "string",
@@ -731,7 +870,7 @@
           "write"
         ],
         "userDescription": "Confluence: Create page",
-        "modelDescription": "Create a Confluence page. body is markdown by default (headings, lists, tables, links, code blocks → code macro); set bodyFormat=storage to send Confluence XHTML (for macros/panels). Give spaceKey (or spaceId) and optionally parentId.",
+        "modelDescription": "Create a Confluence page. body is markdown by default (headings, lists, tables, links, code blocks → code macro); set bodyFormat=storage to send Confluence XHTML (for macros/panels). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). draft=true saves it as an unpublished draft (publish later with confluence_update_page publish=true); liveDoc=true creates a live doc, which has no draft/publish step.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -745,7 +884,7 @@
             },
             "parentId": {
               "type": "string",
-              "description": "Parent page id"
+              "description": "Parent page or folder id"
             },
             "title": {
               "type": "string",
@@ -762,11 +901,71 @@
                 "markdown",
                 "storage"
               ]
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "Create an unpublished draft instead of publishing"
+            },
+            "liveDoc": {
+              "type": "boolean",
+              "description": "Create a live doc instead of a regular page"
             }
           },
           "required": [
             "title",
             "body"
+          ]
+        }
+      },
+      {
+        "name": "confluence_create_content",
+        "displayName": "Confluence: Create folder / whiteboard / database",
+        "toolReferenceName": "confluenceCreateContent",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Create folder / whiteboard / database",
+        "modelDescription": "Create an empty folder, whiteboard or database in the Confluence content tree (for pages use confluence_create_page). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). A whiteboard can start from a template (templateKey). The content of whiteboards and databases cannot be read or edited through the API.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "description": "What to create",
+              "enum": [
+                "folder",
+                "whiteboard",
+                "database"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "description": "Title"
+            },
+            "spaceKey": {
+              "type": "string",
+              "description": "Space key"
+            },
+            "spaceId": {
+              "type": "string",
+              "description": "Space id"
+            },
+            "parentId": {
+              "type": "string",
+              "description": "Parent page or folder id"
+            },
+            "templateKey": {
+              "type": "string",
+              "description": "Whiteboard template, e.g. kanban-board, flow-chart, simple-retrospective, swot-analysis, timeline"
+            }
+          },
+          "required": [
+            "type",
+            "title"
           ]
         }
       },
@@ -782,7 +981,7 @@
           "write"
         ],
         "userDescription": "Confluence: Replace page body",
-        "modelDescription": "Replace the WHOLE body (and optionally title) of a Confluence page. Prefer confluence_edit_page for changes to existing pages; use this only to rewrite a page completely. body is markdown by default or bodyFormat=storage. Rich elements not in your body are lost. Pass expectedVersion from your last read.",
+        "modelDescription": "Replace the WHOLE body (and optionally title) of a Confluence page. Prefer confluence_edit_page for changes to existing pages; use this only to rewrite a page completely. body is markdown by default or bodyFormat=storage. Rich elements not in your body are lost. Pass expectedVersion from your last read. An unpublished draft stays a draft unless publish=true; publish=true without body publishes the draft as it is.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -792,7 +991,7 @@
             },
             "body": {
               "type": "string",
-              "description": "New full body"
+              "description": "New full body (optional only with publish=true)"
             },
             "bodyFormat": {
               "type": "string",
@@ -813,11 +1012,14 @@
             "versionMessage": {
               "type": "string",
               "description": "Version comment"
+            },
+            "publish": {
+              "type": "boolean",
+              "description": "Publish the page if it is an unpublished draft"
             }
           },
           "required": [
-            "pageId",
-            "body"
+            "pageId"
           ]
         }
       },
@@ -833,13 +1035,13 @@
           "write"
         ],
         "userDescription": "Confluence: Add comment",
-        "modelDescription": "Add a footer comment to a Confluence page or blog post. body is markdown by default or bodyFormat=storage.",
+        "modelDescription": "Comment on a Confluence page or blog post. body is markdown by default or bodyFormat=storage. Three modes: footer comment (pageId only); reply to an existing footer or inline comment (parentCommentId, from confluence_get_comments); inline comment anchored to text on the page (pageId + inlineText: plain text exactly as shown on the page, within one paragraph, not inside a code block; inlineOccurrence picks which match when the text appears several times).",
         "inputSchema": {
           "type": "object",
           "properties": {
             "pageId": {
               "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
+              "description": "Page or blog post id (or its Cloud URL); not needed for a reply"
             },
             "body": {
               "type": "string",
@@ -852,11 +1054,259 @@
                 "markdown",
                 "storage"
               ]
+            },
+            "parentCommentId": {
+              "type": "string",
+              "description": "Reply to this comment id"
+            },
+            "inlineText": {
+              "type": "string",
+              "description": "Make it an inline comment on this text of the page"
+            },
+            "inlineOccurrence": {
+              "type": "number",
+              "description": "Which occurrence of inlineText to anchor to (1-based, default 1)"
+            }
+          },
+          "required": [
+            "body"
+          ]
+        }
+      },
+      {
+        "name": "confluence_set_labels",
+        "displayName": "Confluence: Add / remove labels",
+        "toolReferenceName": "confluenceLabels",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Add / remove labels",
+        "modelDescription": "Add and/or remove labels on a Confluence page or blog post. Labels are lower-case words without spaces. Returns the labels after the change.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "add": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Labels to add"
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Labels to remove"
+            }
+          },
+          "required": [
+            "pageId"
+          ]
+        }
+      },
+      {
+        "name": "confluence_move_page",
+        "displayName": "Confluence: Move page",
+        "toolReferenceName": "confluenceMove",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Move page",
+        "modelDescription": "Move a Confluence page (with its children) in the page tree. position=append (default) makes it the last child of targetId; before / after place it next to targetId as a sibling. The target may be a folder (append) or in another space. The page id does not change.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page to move (id or Cloud URL)"
+            },
+            "targetId": {
+              "type": "string",
+              "description": "Target page id / Cloud URL, or a folder id"
+            },
+            "position": {
+              "type": "string",
+              "description": "append (default), before or after",
+              "enum": [
+                "append",
+                "before",
+                "after"
+              ]
             }
           },
           "required": [
             "pageId",
-            "body"
+            "targetId"
+          ]
+        }
+      },
+      {
+        "name": "confluence_restore_version",
+        "displayName": "Confluence: Restore page version",
+        "toolReferenceName": "confluenceRestore",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Restore page version",
+        "modelDescription": "Roll a Confluence page or blog post back to an earlier version. Nothing is lost: the old content is saved as a NEW version on top of the history. List versions with confluence_get_page_info and inspect one with confluence_get_page version=N first.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "version": {
+              "type": "number",
+              "description": "Version number to restore"
+            },
+            "message": {
+              "type": "string",
+              "description": "Version comment (default: 'Restored version N')"
+            },
+            "restoreTitle": {
+              "type": "boolean",
+              "description": "Also restore the title of that version (default false)"
+            }
+          },
+          "required": [
+            "pageId",
+            "version"
+          ]
+        }
+      },
+      {
+        "name": "confluence_upload_attachment",
+        "displayName": "Confluence: Upload attachment",
+        "toolReferenceName": "confluenceUpload",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Upload attachment",
+        "modelDescription": "Upload a local file as an attachment of a Confluence page or blog post. If an attachment with the same name exists, a new version of it is created. To show an uploaded image in the page, add storage XHTML <ac:image><ri:attachment ri:filename=\"name.png\"/></ac:image> with confluence_edit_page (contentFormat=storage).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageId": {
+              "type": "string",
+              "description": "Page or blog post id (or its Cloud URL)"
+            },
+            "filePath": {
+              "type": "string",
+              "description": "Absolute path of the local file to upload"
+            },
+            "fileName": {
+              "type": "string",
+              "description": "Attachment name (default: the file's own name)"
+            },
+            "comment": {
+              "type": "string",
+              "description": "Attachment comment"
+            },
+            "minorEdit": {
+              "type": "boolean",
+              "description": "Do not notify watchers (default true)"
+            }
+          },
+          "required": [
+            "pageId",
+            "filePath"
+          ]
+        }
+      },
+      {
+        "name": "confluence_archive_page",
+        "displayName": "Confluence: Archive pages",
+        "toolReferenceName": "confluenceArchive",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Archive pages",
+        "modelDescription": "Archive one or more Confluence pages: they leave the page tree and search but keep their content and history. Child pages are NOT archived with it: they move up to its parent. Archiving cannot be undone through the API (restore from the Confluence UI: space → Archived pages). Runs as a background task; if it is still running, call again with taskId.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pageIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "Page ids or Cloud URLs to archive"
+            },
+            "taskId": {
+              "type": "string",
+              "description": "Check a running archive task (pageIds is ignored)"
+            }
+          },
+          "required": []
+        }
+      },
+      {
+        "name": "confluence_delete_content",
+        "displayName": "Confluence: Delete (move to trash)",
+        "toolReferenceName": "confluenceDelete",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Delete (move to trash)",
+        "modelDescription": "Move a Confluence page, blog post, folder, whiteboard, database or embed to the space trash (a space admin can restore it from the trash; this tool never purges). type defaults to page. Deleting a page does not delete its children: they move up to its parent. For an unpublished draft set draft=true: a draft is removed for good, it does not go to the trash.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "Content id (or Cloud URL of a page / blog post)"
+            },
+            "type": {
+              "type": "string",
+              "description": "page (default), blogpost, folder, whiteboard, database or embed",
+              "enum": [
+                "page",
+                "blogpost",
+                "folder",
+                "whiteboard",
+                "database",
+                "embed"
+              ]
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "The target is an unpublished draft page / blog post (deleted permanently)"
+            }
+          },
+          "required": [
+            "id"
           ]
         }
       },

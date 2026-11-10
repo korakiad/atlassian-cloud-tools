@@ -24,7 +24,7 @@ const GUIDANCE: Record<number, string> = {
   429: "Rate limited by Atlassian. Wait and retry with fewer calls.",
 };
 
-type Query = Record<string, string | number | boolean | undefined | string[]>;
+export type Query = Record<string, string | number | boolean | undefined | string[]>;
 
 export class AtlassianClient {
   readonly site: string;
@@ -36,7 +36,8 @@ export class AtlassianClient {
     this.auth = "Basic " + Buffer.from(`${cfg.email}:${cfg.apiToken}`).toString("base64");
   }
 
-  async request<T = any>(method: string, path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  /** body = JSON payload; form = multipart upload (attachments). Give one or neither. */
+  async request<T = any>(method: string, path: string, opts: { query?: Query; body?: unknown; form?: FormData; signal?: AbortSignal } = {}): Promise<T> {
     const url = new URL(this.site + path);
     for (const [k, v] of Object.entries(opts.query ?? {})) {
       if (v === undefined) continue;
@@ -53,7 +54,8 @@ export class AtlassianClient {
           ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
           "X-Atlassian-Token": "no-check",
         },
-        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        // multipart: fetch sets Content-Type with the boundary itself
+        body: opts.form ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       });
       if (res.status === 429 && attempt < 2) {
         const wait = Math.min(Number(res.headers.get("Retry-After") ?? "2"), 10) * 1000;
