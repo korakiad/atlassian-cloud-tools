@@ -90,6 +90,7 @@ npm run e2e
 E2E_BIG_PAGE=<id หน้าใหญ่> npm run e2e:copy   # ทดสอบ clone (สร้างหน้าใน site จริง)
 npm run build        # bundle + สร้าง contributes.languageModelTools จาก src/core/tools.ts
 npm run package      # ได้ไฟล์ .vsix
+npm run release      # สร้าง tag v<version>, push และออก GitHub release พร้อมแนบ .vsix (ต้องมี gh)
 # smoke test กับ site จริง (อ่านอย่างเดียว เว้นแต่ SMOKE_WRITE=1)
 ATL_SITE=https://x.atlassian.net ATL_CRED_FILE=cred.txt SMOKE_CASES='[["jira_list_projects",{}]]' node dist/smoke.js
 ```

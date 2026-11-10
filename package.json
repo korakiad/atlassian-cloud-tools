@@ -1346,6 +1346,7 @@
     "typecheck": "tsc --noEmit",
     "build": "node scripts/build.mjs",
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
+    "release": "node scripts/release.mjs",
     "smoke": "node scripts/build.mjs && node dist/smoke.js",
     "test": "esbuild test/storage.test.ts --bundle --platform=node --outfile=dist/storage.test.js --log-level=warning && node dist/storage.test.js",
     "e2e": "esbuild test/e2e.ts --bundle --platform=node --outfile=dist/e2e.js --log-level=warning && node dist/e2e.js",

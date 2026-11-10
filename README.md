@@ -92,6 +92,7 @@ npm run e2e
 E2E_BIG_PAGE=<id of a large page> npm run e2e:copy   # clone test (creates pages on the real site)
 npm run build        # bundle + regenerate contributes.languageModelTools from src/core/tools.ts
 npm run package      # produces the .vsix
+npm run release      # tag v<version>, push, and publish a GitHub release with the .vsix attached (needs gh)
 # smoke test against a real site (read-only unless SMOKE_WRITE=1)
 ATL_SITE=https://x.atlassian.net ATL_CRED_FILE=cred.txt SMOKE_CASES='[["jira_list_projects",{}]]' node dist/smoke.js
 ```
