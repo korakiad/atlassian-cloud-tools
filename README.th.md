@@ -94,3 +94,6 @@ npm run package      # ได้ไฟล์ .vsix
 ATL_SITE=https://x.atlassian.net ATL_CRED_FILE=cred.txt SMOKE_CASES='[["jira_list_projects",{}]]' node dist/smoke.js
 ```
 เพิ่ม tool ใหม่: เพิ่ม object ใน `TOOLS` (`src/core/tools.ts`) แล้ว `npm run build` (manifest จะถูกสร้างใหม่ให้เอง)
+
+## License
+MIT โปรเจกต์นี้ไม่ได้เกี่ยวข้องหรือได้รับการรับรองจาก Atlassian หรือ GitHub

@@ -5,7 +5,7 @@
   "version": "0.5.0",
   "publisher": "internal",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.100.0"
   },
