@@ -484,7 +484,7 @@ export const TOOLS: ToolDef[] = [
         }
       }
       const hint = storage.length > 15000 && !i.section
-        ? { hint: `Large page (${storage.length} storage chars): the body may be truncated. Use outline=true and read sections.` } : {};
+        ? { hint: `Large page (${storage.length} storage chars). To load less, use outline=true and read sections.` } : {};
       if (i.format === "storage") return { ...meta, section, ...hint, format: "storage", body: part };
       const view = await renderStorage(c, part, signal, p.id);
       return { ...meta, section, ...hint, format: "markdown", body: htmlToMarkdown(view.html) };

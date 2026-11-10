@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { AtlassianClient, AtlassianError } from "./core/client";
-import { toResultText } from "./core/format";
+import { toResultParts } from "./core/format";
 import { TOOLS, ToolDef } from "./core/tools";
 
 const SECRET_KEY = "atlassianTools.apiToken";
@@ -37,7 +37,8 @@ export function activate(ctx: vscode.ExtensionContext) {
         const sub = token.onCancellationRequested(() => ac.abort());
         try {
           const result = await def.run(client, options.input ?? {}, ac.signal);
-          return text(toResultText(result, cfg().get<number>("maxChars", 20000)));
+          const parts = toResultParts(result, cfg().get<number>("maxChars", 0));
+          return new vscode.LanguageModelToolResult(parts.map((p) => new vscode.LanguageModelTextPart(p)));
         } catch (e) {
           if (e instanceof AtlassianError)
             return text(JSON.stringify({ ok: false, status: e.status, error: e.message, guidance: e.guidance }));

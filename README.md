@@ -56,6 +56,8 @@ Requires VS Code 1.100 or later.
 ## Large Confluence pages (for the agent)
 - Read: `outline=true` first → then only `section="s3"` (no need to load the whole page into context)
 - Very large pages (tested up to ~1 MB / 1,300 headings / 3,000 macros): the outline picks a heading depth automatically; drill down with `outlineUnder`, filter with `headingContains`, page with `outlineOffset`
+- Results are returned in full, never cut. A large body is sent as a text part of its own, so Copilot saves it to a file and reads it in parts (`chat.agent.largeToolResultsToDisk`, results over 8 KB). `atlassianTools.maxChars` (default `0` = no limit) brings back a hard cap for clients that cannot do this
+- Text copied from a cut result (it carries a truncation marker) is refused on write, so a partly read page cannot overwrite the full one
 - Edit: `confluence_edit_page` sends only the part that changes; everything else (macros, layouts, embeds) stays byte-for-byte identical
 - New content can be markdown (code block → code macro) or `contentFormat: "storage"` for XHTML / macros
 - A section ends at the next heading of the same or a higher level, or at a layout / panel that contains such a heading (a section never swallows a layout)

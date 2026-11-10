@@ -111,6 +111,7 @@ export function applyEdits(storage: string, ops: EditOp[]): EditResult {
       switch (o.op) {
         case "replace_text": {
           if (!o.find) throw new EditError("find must be non-empty");
+          assertNotCut(o.replace);
           const positions: number[] = [];
           for (let p = s.indexOf(o.find); p !== -1; p = s.indexOf(o.find, p + o.find.length)) positions.push(p);
           if (!positions.length) throw new EditError(`text not found in storage XHTML: ${JSON.stringify(o.find.slice(0, 80))}. Match the raw storage (get the section with format=storage).`);
@@ -173,7 +174,17 @@ export function markdownToStorage(markdown: string): string {
   return html.trim();
 }
 
+/** Marks left where a tool result was cut: by maxChars here, or by the chat client. */
+const CUT_MARK = /…\[truncated \d+ chars\]|…\[result truncated;|\[Tool response was too long and was truncated\.\]/;
+
+/** Refuse to write text copied from a result that was cut: saving it would drop the part that was never read. */
+export function assertNotCut(content: string): void {
+  if (CUT_MARK.test(content ?? ""))
+    throw new EditError("the content contains a truncation marker, so it was copied from a result that was cut. Read the full text (by section if needed) and send it without the marker.");
+}
+
 export function toStorage(content: string, fmt: Fmt = "markdown"): string {
+  assertNotCut(content);
   return fmt === "storage" ? content : markdownToStorage(content);
 }
 

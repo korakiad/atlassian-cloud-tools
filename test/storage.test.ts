@@ -1,6 +1,7 @@
 // Offline tests for section-aware storage editing. Run: npm test
 import assert from "node:assert/strict";
-import { applyEdits, outline, markdownToStorage, sectionStorage } from "../src/core/storage";
+import { applyEdits, outline, markdownToStorage, sectionStorage, toStorage } from "../src/core/storage";
+import { toResultParts, toResultText } from "../src/core/format";
 import { countMatches, pageIdFrom, storageText, TOOLS } from "../src/core/tools";
 
 const MACRO = `<ac:structured-macro ac:name="info" ac:schema-version="1" ac:macro-id="m1"><ac:rich-text-body><p>Keep&nbsp;me &amp; my <ri:user ri:account-id="abc"/></p></ac:rich-text-body></ac:structured-macro>`;
@@ -108,6 +109,38 @@ t("tool manifest: unique names / reference names, write tools are flagged", () =
     assert.equal(TOOLS.find((x) => x.name === name)?.readOnly, false, name);
   for (const name of ["confluence_get_page_info", "confluence_get_comments", "confluence_list_attachments"])
     assert.equal(TOOLS.find((x) => x.name === name)?.readOnly, true, name);
+});
+
+t("results are sent in full; a large body becomes a text part of its own", () => {
+  const small = { id: "1", body: "short" };
+  assert.deepEqual(toResultParts(small), [JSON.stringify(small)]);
+
+  const body = Array.from({ length: 900 }, (_, k) => `line ${k} of the page`).join("\n");
+  const parts = toResultParts({ id: "1", title: "T", body, format: "markdown" });
+  assert.equal(parts.length, 2);
+  assert.equal(parts[1], body); // nothing cut, real line breaks
+  const meta = JSON.parse(parts[0]);
+  assert.deepEqual(Object.keys(meta), ["id", "title", "body", "format"]);
+  assert.equal(meta.body, `[${body.length} chars: the text that follows this JSON]`);
+
+  // A big result with no long text of its own (lists) stays one JSON part, uncut.
+  const list = { results: Array.from({ length: 400 }, (_, k) => ({ id: k, title: `Item number ${k}` })) };
+  assert.deepEqual(toResultParts(list), [JSON.stringify(list)]);
+
+  // maxChars > 0 is the old cap.
+  const capped = toResultParts({ id: "1", body }, 5000);
+  assert.equal(capped.length, 1);
+  assert.ok(capped[0].length <= 5000 + 80 && capped[0].includes("…[truncated "));
+});
+
+t("text copied from a cut result is refused on write", () => {
+  const cut = toResultText({ body: "x".repeat(30000) }, 20000);
+  const copied = JSON.parse(cut).body as string;
+  assert.throws(() => toStorage(copied), /truncation marker/);
+  assert.throws(() => toStorage("<p>a</p>[Tool response was too long and was truncated.]<p>b</p>", "storage"), /truncation marker/);
+  assert.throws(() => applyEdits(PAGE, [{ op: "replace_text", find: "Hello", replace: copied }]), /operation #1 \(replace_text\).*truncation marker/);
+  assert.throws(() => applyEdits(PAGE, [{ op: "replace_section", section: "Setup", content: copied }]), /truncation marker/);
+  assert.equal(toStorage("The log was truncated at 5 chars."), "<p>The log was truncated at 5 chars.</p>");
 });
 
 console.log(`${n} tests passed`);

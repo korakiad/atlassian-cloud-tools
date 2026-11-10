@@ -39,8 +39,8 @@
         },
         "atlassianTools.maxChars": {
           "type": "number",
-          "default": 20000,
-          "description": "Max characters returned per tool result."
+          "default": 0,
+          "markdownDescription": "Max characters returned per tool result. `0` (default) = no limit: results are returned in full and the chat client handles large ones (Copilot saves them to a file and reads it in parts). Set a number only if your client cannot do that; text cut by this limit cannot be read further."
         }
       }
     },

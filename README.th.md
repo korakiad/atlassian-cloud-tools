@@ -54,6 +54,8 @@ tool ที่**เขียนข้อมูล**จะถามยืนย�
 ## หน้า Confluence ขนาดใหญ่ (สำหรับ agent)
 - อ่าน: `outline=true` ก่อน → อ่านเฉพาะ `section="s3"` (ไม่ต้องโหลดทั้งหน้าเข้า context)
 - หน้าใหญ่มาก (ทดสอบแล้วถึง ~1 MB / 1,300 heading / 3,000 macro): outline เลือกระดับ heading ให้อัตโนมัติ, เจาะลึกด้วย `outlineUnder`, กรองด้วย `headingContains`, แบ่งหน้าด้วย `outlineOffset`
+- ผลลัพธ์ส่งกลับเต็มเสมอ ไม่ตัด body ขนาดใหญ่ส่งเป็น text part แยก Copilot จึงบันทึกลงไฟล์แล้วอ่านทีละช่วงเอง (`chat.agent.largeToolResultsToDisk`, ผลลัพธ์เกิน 8 KB) ส่วน `atlassianTools.maxChars` (ค่าเริ่มต้น `0` = ไม่จำกัด) ใช้ตั้งเพดานกลับมาสำหรับ client ที่ทำแบบนี้ไม่ได้
+- ข้อความที่คัดลอกมาจากผลลัพธ์ที่ถูกตัด (มี marker บอกการตัด) จะถูกปฏิเสธตอนเขียน หน้าที่อ่านไม่ครบจึงเขียนทับหน้าเต็มไม่ได้
 - แก้: `confluence_edit_page` ส่งเฉพาะส่วนที่เปลี่ยน ส่วนอื่น (macro, layout, embed) คงเดิมทุก byte
 - เนื้อหาใหม่เขียนเป็น markdown ได้ (code block → code macro) หรือ `contentFormat: "storage"` สำหรับ XHTML/macro
 - section จบที่ heading ระดับเดียวกัน/สูงกว่าถัดไป หรือที่ layout/panel ที่มี heading ระดับนั้นอยู่ข้างใน (section จะไม่กลืน layout)
