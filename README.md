@@ -26,14 +26,14 @@ tool ที่**เขียนข้อมูล**จะถามยืนย�
 | jira_transition_issue ✎ | เปลี่ยนสถานะ | `POST /rest/api/3/issue/{key}/transitions` |
 | jira_create_issue ✎ | สร้าง issue (field ระบุด้วยชื่อได้) | `POST /rest/api/2/issue` |
 | confluence_search | ค้นด้วย CQL หรือข้อความ | `GET /wiki/rest/api/search` |
-| confluence_get_page | อ่านหน้าจาก id/URL: `outline` (สารบัญ+ขนาด), `section` (เฉพาะส่วน), `format` markdown/storage | `GET /wiki/api/v2/pages/{id}?body-format=storage` + render ผ่าน `contentbody/convert/async/view` |
-| confluence_list_children | หน้าลูก | `GET /wiki/api/v2/pages/{id}/children` |
+| confluence_get_page | อ่านหน้า/blog จาก id หรือ URL (page, blog, tiny link `/wiki/x/…`): `outline` (สารบัญ+ขนาด), `section` (เฉพาะส่วน), `format` markdown/storage | `GET /wiki/api/v2/pages/{id}?body-format=storage` (ไม่พบ → `/blogposts/{id}`) + render ผ่าน `contentbody/convert/async/view?contentIdContext={id}` |
+| confluence_list_children | ลูกโดยตรงทุกชนิด (page, folder, whiteboard, database, embed) แบ่งหน้าด้วย `cursor` | `GET /wiki/api/v2/pages/{id}/direct-children` (ไม่พบ → `/folders/{id}/direct-children`) |
 | confluence_list_spaces | รายชื่อ space | `GET /wiki/api/v2/spaces` |
 | confluence_edit_page ✎ | **แก้บางส่วน** (replace_text / replace·insert·append·delete section / append / prepend) + `dryRun` + `expectedVersion` | GET storage → splice → validate → `PUT /wiki/api/v2/pages/{id}` |
 | confluence_copy_page ✎ | **clone** ฝั่ง server (ไม่ผ่าน model): ทั้งหน้า / เฉพาะบาง section (`keepSections`) / clone แล้วแก้ (`operations`) / ทั้ง tree (`includeChildren`) — attachment, label ตามไปด้วย; `dryRun` ได้ | `POST /wiki/rest/api/content/{id}/copy` (body override), `…/pagehierarchy/copy` + `longtask` |
 | confluence_create_page ✎ | สร้างหน้า (markdown หรือ storage) | `POST /wiki/api/v2/pages` |
 | confluence_update_page ✎ | เขียนทับทั้งหน้า (ใช้เมื่อจะ rewrite ทั้งหมดเท่านั้น) | `PUT /wiki/api/v2/pages/{id}` |
-| confluence_add_comment ✎ | comment ท้ายหน้า | `POST /wiki/api/v2/footer-comments` |
+| confluence_add_comment ✎ | comment ท้ายหน้าหรือ blog post | `POST /wiki/api/v2/footer-comments` (`pageId` / `blogPostId`) |
 | atlassian_resolve_link | แปลงลิงก์ DC/Cloud → object บน Cloud | Jira key / CQL by title |
 
 ✎ = เขียนข้อมูล (มีหน้าจอยืนยัน)

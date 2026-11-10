@@ -6,7 +6,7 @@ td.remove(["script", "style"]);
 td.addRule("confluenceImages", {
   filter: "img",
   replacement: (_c, node: any) => {
-    const alt = node.getAttribute("alt") || node.getAttribute("data-linked-resource-default-alias") || "image";
+    const alt = node.getAttribute("alt") || node.getAttribute("data-linked-resource-default-alias") || node.getAttribute("title") || "image";
     return `[image: ${alt}]`;
   },
 });

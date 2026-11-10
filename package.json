@@ -2,7 +2,7 @@
   "name": "atlassian-cloud-tools",
   "displayName": "Atlassian Cloud Tools for Copilot",
   "description": "Jira + Confluence Cloud tools for GitHub Copilot agent mode (per-user API token).",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "internal",
   "private": true,
   "license": "UNLICENSED",
@@ -412,17 +412,17 @@
           "read"
         ],
         "userDescription": "Confluence: Get page",
-        "modelDescription": "Read a Confluence Cloud page or blog post. Accepts pageId or a Cloud page URL (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits.",
+        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "pageId": {
               "type": "string",
-              "description": "Numeric page id"
+              "description": "Numeric page or blog post id"
             },
             "url": {
               "type": "string",
-              "description": "Confluence Cloud page URL"
+              "description": "Confluence Cloud page / blog post URL or tiny link"
             },
             "outline": {
               "type": "boolean",
@@ -462,7 +462,7 @@
       },
       {
         "name": "confluence_list_children",
-        "displayName": "Confluence: List child pages",
+        "displayName": "Confluence: List children",
         "toolReferenceName": "confluenceChildren",
         "canBeReferencedInPrompt": true,
         "icon": "$(book)",
@@ -471,14 +471,22 @@
           "confluence",
           "read"
         ],
-        "userDescription": "Confluence: List child pages",
-        "modelDescription": "List the direct child pages of a Confluence page (id, title).",
+        "userDescription": "Confluence: List children",
+        "modelDescription": "List the direct children of a Confluence page or folder (id, type, title). Children can be pages, folders, whiteboards, databases or embeds; only pages can be read with confluence_get_page. If nextCursor is returned there are more: call again with cursor.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "pageId": {
               "type": "string",
-              "description": "Parent page id"
+              "description": "Parent page id or Cloud page URL (a folder id works too)"
+            },
+            "limit": {
+              "type": "number",
+              "description": "Max children per call (1-250, default 100)"
+            },
+            "cursor": {
+              "type": "string",
+              "description": "nextCursor from a previous call"
             }
           },
           "required": [
@@ -825,13 +833,13 @@
           "write"
         ],
         "userDescription": "Confluence: Add comment",
-        "modelDescription": "Add a footer comment to a Confluence page. body is markdown by default or bodyFormat=storage.",
+        "modelDescription": "Add a footer comment to a Confluence page or blog post. body is markdown by default or bodyFormat=storage.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "pageId": {
               "type": "string",
-              "description": "Page id"
+              "description": "Page or blog post id (or its Cloud URL)"
             },
             "body": {
               "type": "string",

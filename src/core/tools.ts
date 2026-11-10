@@ -44,13 +44,29 @@ function pageUrl(site: string, p: any) {
   return webui ? `${site}/wiki${webui}` : undefined;
 }
 
-/** Accepts a numeric id or a Cloud page URL (…/pages/123/… or ?pageId=123). */
-function pageIdFrom(input: { pageId?: string; url?: string }): string {
-  if (input.pageId) return String(input.pageId).trim();
-  const u = input.url ?? "";
-  const m = u.match(/\/pages\/(\d+)/) ?? u.match(/[?&]pageId=(\d+)/);
+/** Tiny link key (/wiki/x/{key}) → content id. The key is base64 of the id as little-endian bytes,
+ *  with "/"→"-", "+"→"_" and the trailing zero bytes ("A"s) stripped. */
+function tinyKeyToId(key: string): string | undefined {
+  const b64 = key.replace(/-/g, "/").replace(/_/g, "+");
+  if (!/^[A-Za-z0-9+/]{1,11}$/.test(b64)) return undefined;
+  const buf = Buffer.from(b64.padEnd(11, "A") + "=", "base64");
+  const id = buf.length === 8 ? buf.readBigUInt64LE(0).toString() : "0";
+  return id === "0" ? undefined : id;
+}
+
+/** Accepts a numeric id or a Cloud URL of a page / live doc (…/pages/123/…, ?pageId=123),
+ *  a blog post (…/blog/2026/11/05/123/…) or a tiny link (…/wiki/x/AbCd). A URL given as pageId works too. */
+export function pageIdFrom(input: { pageId?: string; url?: string }): string {
+  const raw = String(input.pageId ?? "").trim();
+  if (/^\d+$/.test(raw)) return raw;
+  const u = (raw || String(input.url ?? "")).trim();
+  const m = u.match(/\/pages\/(\d+)/) ?? u.match(/[?&]pageId=(\d+)/) ??
+    u.match(/\/blog\/(?:\d{4}\/\d{1,2}\/\d{1,2}\/)?(\d+)(?=[/?#]|$)/);
   if (m) return m[1];
-  throw new AtlassianError(400, "Provide pageId or a Confluence Cloud page URL.",
+  const tiny = u.match(/\/x\/([A-Za-z0-9_-]+)(?=[/?#]|$)/);
+  const id = tiny && tinyKeyToId(tiny[1]);
+  if (id) return id;
+  throw new AtlassianError(400, "Provide a numeric pageId or a Confluence Cloud page / blog post URL.",
     "For an old Data Center link, call atlassian_resolve_link first.");
 }
 
@@ -68,7 +84,12 @@ async function getPageOrBlog(c: AtlassianClient, id: string, bodyFormat: "storag
     return { ...(await c.request("GET", `/wiki/api/v2/pages/${encodeURIComponent(id)}`, { signal, query: q })), _kind: "page" };
   } catch (e) {
     if (!(e instanceof AtlassianError && e.status === 404)) throw e;
-    return { ...(await c.request("GET", `/wiki/api/v2/blogposts/${encodeURIComponent(id)}`, { signal, query: q })), _kind: "blogpost" };
+    try {
+      return { ...(await c.request("GET", `/wiki/api/v2/blogposts/${encodeURIComponent(id)}`, { signal, query: q })), _kind: "blogpost" };
+    } catch (e2) {
+      if (!(e2 instanceof AtlassianError && e2.status === 404)) throw e2;
+      throw new AtlassianError(404, `No page or blog post found with id ${id}`, e.guidance);
+    }
   }
 }
 
@@ -79,11 +100,12 @@ async function putBody(c: AtlassianClient, cur: any, storage: string, message?: 
     version: { number: (cur.version?.number ?? 0) + 1, message, minorEdit: !!minorEdit } } });
 }
 
-/** Render storage → view HTML via Confluence (nothing is saved). Doubles as a validator: invalid XHTML yields error. */
-async function renderStorage(c: AtlassianClient, storage: string, signal?: AbortSignal): Promise<{ html: string; error?: string }> {
+/** Render storage → view HTML via Confluence (nothing is saved). Doubles as a validator: invalid XHTML yields error.
+ *  contextId = the page the storage belongs to; without it attachments (images) and page-relative macros do not resolve. */
+async function renderStorage(c: AtlassianClient, storage: string, signal?: AbortSignal, contextId?: string): Promise<{ html: string; error?: string }> {
   if (!storage.trim()) return { html: "" };
   const { asyncId } = await c.request("POST", "/wiki/rest/api/contentbody/convert/async/view", { signal,
-    body: { value: storage, representation: "storage" } });
+    query: { contentIdContext: contextId }, body: { value: storage, representation: "storage" } });
   for (let k = 0, wait = 300; k < 40; k++, wait = Math.min(wait * 1.5, 2000)) { // ~75 s budget for multi-MB pages
     await new Promise((r) => setTimeout(r, wait));
     const r = await c.request("GET", `/wiki/rest/api/contentbody/convert/async/${encodeURIComponent(asyncId)}`, { signal });
@@ -347,12 +369,12 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "confluence_get_page", displayName: "Confluence: Get page", toolReferenceName: "confluencePage", readOnly: true,
-    modelDescription: "Read a Confluence Cloud page or blog post. Accepts pageId or a Cloud page URL (for old Data Center links call atlassian_resolve_link first). " +
+    modelDescription: "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). " +
       "For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the " +
       "section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw " +
       "Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits.",
     inputSchema: obj({
-      pageId: S("Numeric page id"), url: S("Confluence Cloud page URL"),
+      pageId: S("Numeric page or blog post id"), url: S("Confluence Cloud page / blog post URL or tiny link"),
       outline: { type: "boolean", description: "Return only the heading outline instead of the body. Items are [sectionId, level, title, chars]. " +
         "On huge pages only the top levels are shown; drill down with outlineUnder, filter with headingContains, page with outlineOffset." },
       outlineUnder: S("outline: list only the headings inside this section (id or heading text)"),
@@ -383,18 +405,31 @@ export const TOOLS: ToolDef[] = [
       const hint = storage.length > 15000 && !i.section
         ? { hint: `Large page (${storage.length} storage chars): the body may be truncated. Use outline=true and read sections.` } : {};
       if (i.format === "storage") return { ...meta, section, ...hint, format: "storage", body: part };
-      const view = await renderStorage(c, part, signal);
+      const view = await renderStorage(c, part, signal, p.id);
       return { ...meta, section, ...hint, format: "markdown", body: htmlToMarkdown(view.html) };
     },
   },
   {
-    name: "confluence_list_children", displayName: "Confluence: List child pages", toolReferenceName: "confluenceChildren", readOnly: true,
-    modelDescription: "List the direct child pages of a Confluence page (id, title).",
-    inputSchema: obj({ pageId: S("Parent page id") }, ["pageId"]),
+    name: "confluence_list_children", displayName: "Confluence: List children", toolReferenceName: "confluenceChildren", readOnly: true,
+    modelDescription: "List the direct children of a Confluence page or folder (id, type, title). Children can be pages, folders, " +
+      "whiteboards, databases or embeds; only pages can be read with confluence_get_page. If nextCursor is returned there are more: call again with cursor.",
+    inputSchema: obj({ pageId: S("Parent page id or Cloud page URL (a folder id works too)"),
+      limit: N("Max children per call (1-250, default 100)"), cursor: S("nextCursor from a previous call") }, ["pageId"]),
     describe: (i) => `List children of page ${i.pageId}`,
     async run(c, i, signal) {
-      const r = await c.request("GET", `/wiki/api/v2/pages/${encodeURIComponent(i.pageId)}/children`, { signal, query: { limit: 100 } });
-      return r.results.map((x: any) => ({ id: x.id, title: x.title, status: x.status }));
+      const id = encodeURIComponent(pageIdFrom({ pageId: i.pageId }));
+      const query = { limit: Math.min(Math.max(i.limit ?? 100, 1), 250), cursor: i.cursor };
+      let r;
+      try {
+        r = await c.request("GET", `/wiki/api/v2/pages/${id}/direct-children`, { signal, query });
+      } catch (e) { // not a page: the parent may be a folder
+        if (!(e instanceof AtlassianError && e.status === 404)) throw e;
+        try { r = await c.request("GET", `/wiki/api/v2/folders/${id}/direct-children`, { signal, query }); }
+        catch (e2) { throw e2 instanceof AtlassianError && e2.status === 404 ? e : e2; }
+      }
+      const next = r._links?.next ? new URL("https://x" + r._links.next).searchParams.get("cursor") : undefined;
+      return { children: r.results.map((x: any) => ({ id: x.id, type: x.type, title: x.title, status: x.status })),
+        ...(next ? { nextCursor: next } : {}) };
     },
   },
   {
@@ -447,7 +482,7 @@ export const TOOLS: ToolDef[] = [
       (i.operations ?? []).map((o: any) => `${o.op}${o.section ? ` [${o.section}]` : ""}`).join(", ") +
       "\n\n" + (i.operations ?? []).map((o: any) => "- " + String(o.content ?? o.replace ?? "").slice(0, 200)).join("\n"),
     async run(c, i, signal) {
-      const cur = await getPageOrBlog(c, i.pageId, "storage", signal);
+      const cur = await getPageOrBlog(c, pageIdFrom({ pageId: i.pageId }), "storage", signal);
       if (i.expectedVersion !== undefined && cur.version?.number !== i.expectedVersion)
         return { ok: false, reason: "version_conflict", currentVersion: cur.version?.number,
           guidance: "The page changed since you read it. Re-read (outline/section) and rebuild the operations on the latest version." };
@@ -589,7 +624,7 @@ export const TOOLS: ToolDef[] = [
       title: S("New title (optional)"), expectedVersion: N("Version number you based your edit on"), versionMessage: S("Version comment") }, ["pageId", "body"]),
     describe: (i) => `REPLACE whole body of Confluence page ${i.pageId}${i.title ? ` → "${i.title}"` : ""}`,
     async run(c, i, signal) {
-      const cur = await getPageOrBlog(c, i.pageId, undefined, signal);
+      const cur = await getPageOrBlog(c, pageIdFrom({ pageId: i.pageId }), undefined, signal);
       if (i.expectedVersion !== undefined && cur.version?.number !== i.expectedVersion)
         return { ok: false, reason: "version_conflict", currentVersion: cur.version?.number,
           guidance: "The page changed since you read it. Re-read with confluence_get_page and merge before updating." };
@@ -599,13 +634,15 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "confluence_add_comment", displayName: "Confluence: Add comment", toolReferenceName: "confluenceComment", readOnly: false,
-    modelDescription: "Add a footer comment to a Confluence page. body is markdown by default or bodyFormat=storage.",
-    inputSchema: obj({ pageId: S("Page id"), body: S("Comment text"), bodyFormat: S("markdown (default) or storage", { enum: ["markdown", "storage"] }) }, ["pageId", "body"]),
+    modelDescription: "Add a footer comment to a Confluence page or blog post. body is markdown by default or bodyFormat=storage.",
+    inputSchema: obj({ pageId: S("Page or blog post id (or its Cloud URL)"), body: S("Comment text"), bodyFormat: S("markdown (default) or storage", { enum: ["markdown", "storage"] }) }, ["pageId", "body"]),
     describe: (i) => `Comment on Confluence page ${i.pageId}:\n\n${String(i.body).slice(0, 500)}`,
     async run(c, i, signal) {
-      const r = await c.request("POST", "/wiki/api/v2/footer-comments", { signal, body: { pageId: i.pageId,
+      const target = await getPageOrBlog(c, pageIdFrom({ pageId: i.pageId }), undefined, signal);
+      const r = await c.request("POST", "/wiki/api/v2/footer-comments", { signal, body: {
+        [target._kind === "blogpost" ? "blogPostId" : "pageId"]: target.id,
         body: { representation: "storage", value: toStorage(i.body, i.bodyFormat) } } });
-      return { ok: true, commentId: r.id };
+      return { ok: true, commentId: r.id, on: target._kind };
     },
   },
 

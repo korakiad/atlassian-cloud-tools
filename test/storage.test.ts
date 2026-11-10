@@ -1,6 +1,7 @@
 // Offline tests for section-aware storage editing. Run: npm test
 import assert from "node:assert/strict";
 import { applyEdits, outline, markdownToStorage, sectionStorage } from "../src/core/storage";
+import { pageIdFrom } from "../src/core/tools";
 
 const MACRO = `<ac:structured-macro ac:name="info" ac:schema-version="1" ac:macro-id="m1"><ac:rich-text-body><p>Keep&nbsp;me &amp; my <ri:user ri:account-id="abc"/></p></ac:rich-text-body></ac:structured-macro>`;
 const PAGE =
@@ -70,6 +71,21 @@ t("markdown → storage: code macro with CDATA, XHTML void tags, tables", () => 
   assert.ok(s.includes('<ac:structured-macro ac:name="code"><ac:parameter ac:name="language">ts</ac:parameter>'));
   assert.ok(s.includes("<![CDATA[const a = 1 < 2; // ]]]]><![CDATA[> edge"));
   assert.ok(s.includes("<br/>") && s.includes("<hr/>") && s.includes("<table>"));
+});
+
+t("pageIdFrom: id, page / blog / tiny-link URLs (ids checked against a real Cloud site)", () => {
+  const site = "https://x.atlassian.net/wiki";
+  assert.equal(pageIdFrom({ pageId: " 655479 " }), "655479");
+  assert.equal(pageIdFrom({ url: `${site}/spaces/ENG/pages/655479/Some+Title` }), "655479");
+  assert.equal(pageIdFrom({ url: `${site}/pages/viewpage.action?pageId=360510` }), "360510");
+  assert.equal(pageIdFrom({ url: `${site}/spaces/ENG/blog/2026/11/05/98421/Post+title` }), "98421");
+  assert.equal(pageIdFrom({ url: `${site}/blog/98421` }), "98421");
+  assert.equal(pageIdFrom({ url: `${site}/x/dwAK` }), "655479");
+  assert.equal(pageIdFrom({ url: `${site}/x/-QAC?atlOrigin=abc` }), "131325"); // "-" stands for "/"
+  assert.equal(pageIdFrom({ url: `${site}/x/4_sXAQ` }), "18344931");           // "_" stands for "+"
+  assert.equal(pageIdFrom({ pageId: `${site}/spaces/ENG/pages/655479` }), "655479"); // URL passed as pageId
+  assert.throws(() => pageIdFrom({ url: "https://wiki.old.example/display/ENG/Some+Title" }));
+  assert.throws(() => pageIdFrom({}));
 });
 
 console.log(`${n} tests passed`);
