@@ -24,6 +24,11 @@ const GUIDANCE: Record<number, string> = {
   429: "Rate limited by Atlassian. Wait and retry with fewer calls.",
 };
 
+/** For an answer that did not come from the Atlassian API (a redirect, a sign-in or proxy page). */
+const NOT_API = "This answer did not come from the Atlassian API, so nothing was read and it is not known whether anything was saved. " +
+  "The site URL may be wrong, or a proxy or sign-in page answered instead. " +
+  "Ask the user to check the atlassianTools.siteUrl setting (normally https://<name>.atlassian.net).";
+
 export type Query = Record<string, string | number | boolean | undefined | string[]>;
 
 export class AtlassianClient {
@@ -48,6 +53,8 @@ export class AtlassianClient {
       const res = await fetch(url, {
         method,
         signal: opts.signal,
+        // The API never answers with a redirect. Following one ends on a sign-in or proxy page that answers 200.
+        redirect: "manual",
         headers: {
           Authorization: this.auth,
           Accept: "application/json",
@@ -62,11 +69,19 @@ export class AtlassianClient {
         await new Promise((r) => setTimeout(r, wait));
         continue;
       }
+      if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new AtlassianError(res.status || 302, `Redirected${redirectTarget(res, url)} instead of answering the API call`, NOT_API);
+      }
       const text = await res.text();
-      let data: any = undefined;
-      try { data = text ? JSON.parse(text) : undefined; } catch { data = text; }
+      let data: any = undefined, json = true;
+      try { data = text.trim() ? JSON.parse(text) : undefined; } catch { data = text; json = false; }
       if (!res.ok) {
         throw new AtlassianError(res.status, extractMessage(data, res.statusText), GUIDANCE[res.status] ?? "Unexpected error from Atlassian.");
+      }
+      if (!json) {
+        const type = res.headers.get("content-type")?.split(";")[0] || "an unknown content type";
+        throw new AtlassianError(502, `Expected JSON from ${url.host} but got ${type}: ${extractMessage(data, "").slice(0, 120)}`, NOT_API);
       }
       return data as T;
     }
@@ -87,6 +102,13 @@ export class AtlassianClient {
     }
     return { ids, names, unknown };
   }
+}
+
+/** " to <origin + path>" of a redirect, without the query (it can carry tokens). Empty when the runtime hides it. */
+function redirectTarget(res: Response, from: URL): string {
+  const location = res.headers.get("location");
+  if (!location) return "";
+  try { const to = new URL(location, from); return ` to ${to.origin}${to.pathname}`; } catch { return ""; }
 }
 
 function extractMessage(data: any, fallback: string): string {

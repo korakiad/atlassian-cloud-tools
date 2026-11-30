@@ -11,6 +11,82 @@ td.addRule("confluenceImages", {
   },
 });
 
+// Struck-out text means "no longer valid": without the marks it reads as if it still applied.
+td.addRule("strikethrough", {
+  filter: (node: any) => /^(S|DEL|STRIKE)$/.test(node.nodeName) ||
+    (node.nodeName === "SPAN" && /line-through/i.test(node.getAttribute("style") ?? "")),
+  replacement: (content) => (content.trim() ? `~~${content.trim()}~~` : ""),
+});
+td.addRule("supSub", {
+  filter: ["sup", "sub"],
+  replacement: (content, node: any) => { const t = node.nodeName.toLowerCase(); return content ? `<${t}>${content}</${t}>` : ""; },
+});
+// A Confluence code block arrives as <pre> without <code>: turndown would escape it as prose (MAX\_CONN, build/\*).
+td.addRule("confluenceCode", {
+  filter: (node: any) => node.nodeName === "PRE" && node.firstChild?.nodeName !== "CODE",
+  replacement: (_c, node: any) => {
+    const code = String(node.textContent ?? "").replace(/\n+$/, "");
+    const lang = (node.getAttribute("data-syntaxhighlighter-params") ?? "").match(/brush:\s*([\w#+-]+)/)?.[1] ?? "";
+    const fence = "`".repeat(Math.max(3, ...[...code.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+    return `\n\n${fence}${lang === "plain" || lang === "text" ? "" : lang}\n${code}\n${fence}\n\n`;
+  },
+});
+// Task list items: keep whether the task is done.
+td.addRule("confluenceTask", {
+  filter: (node: any) => node.nodeName === "LI" && node.hasAttribute("data-inline-task-id"),
+  replacement: (content, node: any) => {
+    const done = /(^|\s)checked(\s|$)/.test(node.getAttribute("class") ?? "");
+    const text = content.replace(/^\n+/, "").replace(/\n+$/, "\n").replace(/\n/gm, "\n    ");
+    return `- [${done ? "x" : " "}] ${text}${node.nextSibling && !/\n$/.test(text) ? "\n" : ""}`;
+  },
+});
+// A Jira issue macro is filled in by the browser; the render only has a placeholder ("Getting issue details... STATUS").
+td.addRule("jiraIssueMacro", {
+  filter: (node: any) => node.nodeName === "SPAN" && node.hasAttribute("data-jira-key"),
+  replacement: (_c, node: any) => {
+    const key = node.getAttribute("data-jira-key");
+    const href = node.querySelector?.("a")?.getAttribute("href");
+    return `${href ? `[${key}](${href})` : key} [Jira issue: summary and status are not part of the page, read them with jira_get_issue]`;
+  },
+});
+td.addRule("table", {
+  filter: "table",
+  replacement: (_c, node: any) => `\n\n${tableToMarkdown(node)}\n\n`,
+});
+
+const kids = (node: any, names: string[]): any[] => Array.from(node.childNodes ?? []).filter((n: any) => names.includes(n.nodeName));
+
+/** A table as a GFM pipe table. Without this every cell becomes a paragraph of its own and rows and columns are lost.
+ *  A merged cell is repeated in every row / column it covers, so each row can be read on its own. */
+function tableToMarkdown(table: any): string {
+  const trs = [...kids(table, ["TR"]), ...kids(table, ["THEAD", "TBODY", "TFOOT"]).flatMap((s) => kids(s, ["TR"]))];
+  const grid: string[][] = [], header: boolean[] = [];
+  let merged = false;
+  trs.forEach((tr, r) => {
+    const row = (grid[r] ??= []);
+    const cells = kids(tr, ["TD", "TH"]);
+    header[r] = cells.length > 0 && cells.every((x) => x.nodeName === "TH");
+    let col = 0;
+    for (const cell of cells) {
+      while (row[col] !== undefined) col++;
+      let text = htmlToMarkdown(cell.innerHTML).replace(/\|/g, "\\|").replace(/\n+/g, "<br>");
+      if (cell.nodeName === "TH" && !header[r] && text) text = `**${text}**`;
+      const span = (name: string) => Math.max(1, Math.min(Number(cell.getAttribute(name)) || 1, 1000));
+      const rows = span("rowspan"), cols = span("colspan");
+      if (rows > 1 || cols > 1) merged = true;
+      for (let dr = 0; dr < rows && r + dr < trs.length; dr++)
+        for (let dc = 0; dc < cols; dc++) (grid[r + dr] ??= [])[col + dc] = text;
+      col += cols;
+    }
+  });
+  const width = Math.max(0, ...grid.map((row) => row.length));
+  if (!width) return "";
+  const line = (row: string[]) => `| ${Array.from({ length: width }, (_, k) => row[k] ?? "").join(" | ")} |`;
+  const body = header[0] ? grid.slice(1) : grid;
+  return [line(header[0] ? grid[0] : []), line(Array(width).fill("---")), ...body.map(line),
+    ...(merged ? ["", "(This table has merged cells: a merged cell is repeated in every row / column it covers.)"] : [])].join("\n");
+}
+
 export function htmlToMarkdown(html: string | undefined | null): string {
   if (!html) return "";
   return td.turndown(html).replace(/\n{3,}/g, "\n\n").trim();

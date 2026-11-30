@@ -412,7 +412,7 @@
           "read"
         ],
         "userDescription": "Confluence: Get page",
-        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits. version=N reads an older version (numbers from confluence_get_page_info); draft=true reads the unpublished draft of a page.",
+        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits. version=N reads an older version (numbers from confluence_get_page_info); draft=true reads the unpublished draft of a page (for reading only). Markdown keeps tables, struck-out text (~~old~~: no longer valid), task state (- [x] done) and code blocks; text colour and the content of dynamic macros (Jira issue lists, child-page lists, includes) are not in it. If the result has unpublishedChanges, warning or readOnly, pass that on to the user.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -669,7 +669,7 @@
           "write"
         ],
         "userDescription": "Confluence: Edit page (partial)",
-        "modelDescription": "PREFERRED way to change an existing Confluence page: apply targeted edits without resending the whole page. Untouched parts (macros, layouts, embeds) are kept exactly. Operations run in order: replace_text {find, replace, occurrence?|all?} works on raw storage XHTML (read it with confluence_get_page format=storage); replace_section {section, content, keepHeading=true} replaces everything under a heading; insert_before_section / insert_after_section / append_to_section {section, content}; delete_section {section}; append / prepend {content}. section = id from outline (s3) or exact heading text. content is markdown by default (code blocks become Confluence code macros) or contentFormat=storage for raw XHTML. Pass expectedVersion from your last read. Use dryRun=true to validate and preview without saving.",
+        "modelDescription": "PREFERRED way to change an existing Confluence page: apply targeted edits without resending the whole page. Untouched parts (macros, layouts, embeds) are kept exactly. Operations run in order: replace_text {find, replace, occurrence?|all?} works on raw storage XHTML (read it with confluence_get_page format=storage); all=true replaces the matches in the page text and leaves those inside tags (attachment file names, link addresses) alone unless includeAttributes=true; replace_section {section, content, keepHeading=true} replaces everything under a heading, sub-headings included; insert_before_section / insert_after_section / append_to_section {section, content}; delete_section {section}; append / prepend {content}. section = id from outline (s3) or exact heading text. content is markdown by default (code blocks become Confluence code macros, a list of - [ ] items becomes a task list) or contentFormat=storage for raw XHTML. Markdown cannot carry macros, images, @mentions or page links: a section rewritten from a markdown read loses them, and the result lists what was removed (removed). When a section holds such elements, change the text with replace_text instead, or check with dryRun first. expectedVersion is required: the version returned by your last read; if the page changed since, the edit is refused and you must read it again. For an unpublished draft also pass expectedLastModified (lastModified of your last read): a draft stays at version 1, so its save time tells whether it changed. Section ids belong to one version: in one call they always name the sections of the page as you read it, also after earlier operations; after a successful edit, read the outline again before another edit that uses a section id. Use dryRun=true to validate and preview without saving. An unpublished draft stays a draft: publishing is done by the user in Confluence.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -679,7 +679,11 @@
             },
             "expectedVersion": {
               "type": "number",
-              "description": "Version you read; the edit is refused if the page changed since"
+              "description": "Version returned by your last read of the page; the edit is refused if the page changed since"
+            },
+            "expectedLastModified": {
+              "type": "string",
+              "description": "Unpublished drafts only: lastModified returned by your last read of the draft; the edit is refused if the draft was saved since"
             },
             "operations": {
               "type": "array",
@@ -724,7 +728,11 @@
                   },
                   "all": {
                     "type": "boolean",
-                    "description": "replace_text: replace every match"
+                    "description": "replace_text: replace every match in the page text"
+                  },
+                  "includeAttributes": {
+                    "type": "boolean",
+                    "description": "replace_text with all: also replace matches inside tags (attachment file names, link addresses)"
                   },
                   "content": {
                     "type": "string",
@@ -760,6 +768,7 @@
           },
           "required": [
             "pageId",
+            "expectedVersion",
             "operations"
           ]
         }
@@ -776,7 +785,7 @@
           "write"
         ],
         "userDescription": "Confluence: Copy / clone page",
-        "modelDescription": "Clone a Confluence page server-side. The content never passes through the chat, so it works for very large pages (1 MB+, thousands of macros). Attachments, labels and content properties are copied by default, so images keep working. Options: keepSections (copy only these sections, by id from outline or exact heading text, in the given order); operations (same edit operations as confluence_edit_page, applied to the copy before it is created, e.g. replace_text of a version string); includeChildren (copy the whole page tree; titles get titlePrefix or titleSearch→titleReplace; cannot be combined with keepSections/operations). Destination: parentId or spaceKey; default is next to the source (same parent). If the title already exists Confluence appends \" (2)\"; the returned title is the real one. Use dryRun=true to validate and preview without creating. A tree copy runs as a background task: if it is still running, call again with taskId.",
+        "modelDescription": "Clone a Confluence page server-side. The content never passes through the chat, so it works for very large pages (1 MB+, thousands of macros). Attachments, labels and content properties are copied by default, so images keep working. Options: keepSections (copy only these sections, by id from outline or exact heading text, in the given order); operations (same edit operations as confluence_edit_page, applied to the copy before it is created, e.g. replace_text of a version string; section ids in them are those of the source page, and with keepSections they must be among the kept sections); includeChildren (copy the whole page tree; titles get titlePrefix or titleSearch→titleReplace; cannot be combined with keepSections/operations). Destination: parentId or spaceKey; default is next to the source (same parent). If the title already exists Confluence appends \" (2)\"; the returned title is the real one. Use dryRun=true to validate and preview without creating. A tree copy runs as a background task: if it is still running, call again with taskId.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -870,7 +879,7 @@
           "write"
         ],
         "userDescription": "Confluence: Create page",
-        "modelDescription": "Create a Confluence page. body is markdown by default (headings, lists, tables, links, code blocks → code macro); set bodyFormat=storage to send Confluence XHTML (for macros/panels). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). draft=true saves it as an unpublished draft (publish later with confluence_update_page publish=true); liveDoc=true creates a live doc, which has no draft/publish step.",
+        "modelDescription": "Create a Confluence page as an UNPUBLISHED DRAFT. Nothing is published until the user opens the draft in Confluence and presses Publish; this tool cannot publish, so give the user the returned url. body is markdown by default (headings, lists, tables, links, code blocks → code macro); set bodyFormat=storage to send Confluence XHTML (for macros/panels). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). The draft can still be changed with confluence_edit_page / confluence_update_page. Live docs cannot be created here: they have no draft step.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -901,14 +910,6 @@
                 "markdown",
                 "storage"
               ]
-            },
-            "draft": {
-              "type": "boolean",
-              "description": "Create an unpublished draft instead of publishing"
-            },
-            "liveDoc": {
-              "type": "boolean",
-              "description": "Create a live doc instead of a regular page"
             }
           },
           "required": [
@@ -981,7 +982,7 @@
           "write"
         ],
         "userDescription": "Confluence: Replace page body",
-        "modelDescription": "Replace the WHOLE body (and optionally title) of a Confluence page. Prefer confluence_edit_page for changes to existing pages; use this only to rewrite a page completely. body is markdown by default or bodyFormat=storage. Rich elements not in your body are lost. Pass expectedVersion from your last read. An unpublished draft stays a draft unless publish=true; publish=true without body publishes the draft as it is.",
+        "modelDescription": "Rename a Confluence page, or replace its WHOLE body. To rename, give title and leave body out: the body stays as it is. To rewrite a page completely give body (markdown by default or bodyFormat=storage); for any smaller change use confluence_edit_page. Rich elements not in your body are lost (macros, images, @mentions; the result lists what was removed); an empty body is refused. expectedVersion is required: the version returned by your last read; if the page changed since, the update is refused and you must read it again. For an unpublished draft also pass expectedLastModified (lastModified of your last read). An unpublished draft stays a draft: this tool cannot publish, the user does that in Confluence.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -991,7 +992,7 @@
             },
             "body": {
               "type": "string",
-              "description": "New full body (optional only with publish=true)"
+              "description": "New full body. Leave out to change only the title"
             },
             "bodyFormat": {
               "type": "string",
@@ -1007,19 +1008,20 @@
             },
             "expectedVersion": {
               "type": "number",
-              "description": "Version number you based your edit on"
+              "description": "Version returned by your last read of the page; the update is refused if the page changed since"
+            },
+            "expectedLastModified": {
+              "type": "string",
+              "description": "Unpublished drafts only: lastModified returned by your last read of the draft; the update is refused if the draft was saved since"
             },
             "versionMessage": {
               "type": "string",
               "description": "Version comment"
-            },
-            "publish": {
-              "type": "boolean",
-              "description": "Publish the page if it is an unpublished draft"
             }
           },
           "required": [
-            "pageId"
+            "pageId",
+            "expectedVersion"
           ]
         }
       },
@@ -1236,81 +1238,6 @@
         }
       },
       {
-        "name": "confluence_archive_page",
-        "displayName": "Confluence: Archive pages",
-        "toolReferenceName": "confluenceArchive",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Archive pages",
-        "modelDescription": "Archive one or more Confluence pages: they leave the page tree and search but keep their content and history. Child pages are NOT archived with it: they move up to its parent. Archiving cannot be undone through the API (restore from the Confluence UI: space → Archived pages). Runs as a background task; if it is still running, call again with taskId.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "minItems": 1,
-              "maxItems": 50,
-              "description": "Page ids or Cloud URLs to archive"
-            },
-            "taskId": {
-              "type": "string",
-              "description": "Check a running archive task (pageIds is ignored)"
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "confluence_delete_content",
-        "displayName": "Confluence: Delete (move to trash)",
-        "toolReferenceName": "confluenceDelete",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Delete (move to trash)",
-        "modelDescription": "Move a Confluence page, blog post, folder, whiteboard, database or embed to the space trash (a space admin can restore it from the trash; this tool never purges). type defaults to page. Deleting a page does not delete its children: they move up to its parent. For an unpublished draft set draft=true: a draft is removed for good, it does not go to the trash.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "Content id (or Cloud URL of a page / blog post)"
-            },
-            "type": {
-              "type": "string",
-              "description": "page (default), blogpost, folder, whiteboard, database or embed",
-              "enum": [
-                "page",
-                "blogpost",
-                "folder",
-                "whiteboard",
-                "database",
-                "embed"
-              ]
-            },
-            "draft": {
-              "type": "boolean",
-              "description": "The target is an unpublished draft page / blog post (deleted permanently)"
-            }
-          },
-          "required": [
-            "id"
-          ]
-        }
-      },
-      {
         "name": "atlassian_resolve_link",
         "displayName": "Atlassian: Resolve old/new link",
         "toolReferenceName": "resolveLink",
@@ -1348,9 +1275,10 @@
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
     "release": "node scripts/release.mjs",
     "smoke": "node scripts/build.mjs && node dist/smoke.js",
-    "test": "esbuild test/storage.test.ts --bundle --platform=node --outfile=dist/storage.test.js --log-level=warning && node dist/storage.test.js",
+    "test": "esbuild test/storage.test.ts test/tools.test.ts --bundle --platform=node --outdir=dist --log-level=warning && node dist/storage.test.js && node dist/tools.test.js",
     "e2e": "esbuild test/e2e.ts --bundle --platform=node --outfile=dist/e2e.js --log-level=warning && node dist/e2e.js",
-    "e2e:copy": "esbuild test/e2e-copy.ts --bundle --platform=node --outfile=dist/e2e-copy.js --log-level=warning && node dist/e2e-copy.js"
+    "e2e:copy": "esbuild test/e2e-copy.ts --bundle --platform=node --outfile=dist/e2e-copy.js --log-level=warning && node dist/e2e-copy.js",
+    "e2e:draft": "esbuild test/e2e-draft.ts --bundle --platform=node --outfile=dist/e2e-draft.js --log-level=warning && node dist/e2e-draft.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

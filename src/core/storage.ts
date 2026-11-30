@@ -84,7 +84,7 @@ export function findSection(storage: string, selector: string): Section {
 export class EditError extends Error {}
 
 export type EditOp =
-  | { op: "replace_text"; find: string; replace: string; occurrence?: number; all?: boolean }
+  | { op: "replace_text"; find: string; replace: string; occurrence?: number; all?: boolean; includeAttributes?: boolean }
   | { op: "replace_section"; section: string; content: string; contentFormat?: Fmt; keepHeading?: boolean }
   | { op: "insert_before_section" | "insert_after_section" | "append_to_section"; section: string; content: string; contentFormat?: Fmt }
   | { op: "delete_section"; section: string }
@@ -94,12 +94,38 @@ type Fmt = "markdown" | "storage";
 export interface EditResult {
   storage: string;
   changes: Array<{ op: string; target?: string; removedChars: number; addedChars: number; preview: string }>;
+  /** replace_text all=true: matches that were left alone because they sit inside a tag (an attachment file name, a link address). */
+  skipped: Array<{ find: string; insideTags: number }>;
+}
+
+/** Whether pos is inside a tag (<… pos …>) rather than in text. Text of a CDATA block (a code macro) may hold "<" and is text. */
+function insideTag(s: string, pos: number): boolean {
+  const cdata = s.lastIndexOf("<![CDATA[", pos);
+  if (cdata !== -1 && cdata > s.lastIndexOf("]]>", pos)) return false;
+  return s.lastIndexOf("<", pos) > (pos > 0 ? s.lastIndexOf(">", pos - 1) : -1);
 }
 
 export function applyEdits(storage: string, ops: EditOp[]): EditResult {
-  let s = storage;
+  let s = storage, edited = false, original: Section[] | undefined;
   const changes: EditResult["changes"] = [];
+  const skipped: EditResult["skipped"] = [];
+  /** A section id (s3) names a section of the storage as it was given, which is the version the caller read: an earlier
+   *  operation in the same call must not make it point at another section. Heading text is looked up in the text as edited so far. */
+  const section = (selector: string): Section => {
+    const sel = selector.trim();
+    if (!edited || !/^s\d+$/.test(sel)) return findSection(s, selector);
+    original ??= outline(storage);
+    const orig = original.find((x) => x.id === sel);
+    if (!orig) throw new EditError(`Section "${selector}" not found in the page as it was read. Call confluence_get_page with outline=true.`);
+    const same = (x: Section) => x.level === orig.level && x.title === orig.title;
+    const before = original.filter(same), now = outline(s).filter(same);
+    if (now.length !== before.length)
+      throw new EditError(`section ${orig.id} ("${orig.title}") cannot be located after the earlier operations in this call. ` +
+        "Send this operation in a separate call, after reading the outline again.");
+    return now[before.indexOf(orig)];
+  };
   const splice = (from: number, to: number, ins: string, op: string, target?: string) => {
+    edited = true;
     s = s.slice(0, from) + ins + s.slice(to);
     const snip = s.slice(Math.max(0, from - 60), Math.min(s.length, from + ins.length + 60));
     changes.push({ op, target, removedChars: to - from, addedChars: ins.length,
@@ -117,21 +143,29 @@ export function applyEdits(storage: string, ops: EditOp[]): EditResult {
           if (!positions.length) throw new EditError(`text not found in storage XHTML: ${JSON.stringify(o.find.slice(0, 80))}. Match the raw storage (get the section with format=storage).`);
           if (positions.length > 1 && !o.all && !o.occurrence)
             throw new EditError(`text occurs ${positions.length} times; add more context, set occurrence (1-based) or all=true.`);
-          const targets = o.all ? positions : [positions[(o.occurrence ?? 1) - 1]];
+          // "Replace every v1.2" means the text a reader sees. A match inside a tag is an attachment file name or a link address:
+          // changing it breaks the image or the link while the page text looks right. find that is itself markup is taken literally.
+          const textOnly = o.all && !o.includeAttributes && !/[<>]/.test(o.find);
+          const inText = textOnly ? positions.filter((p) => !insideTag(s, p)) : positions;
+          if (textOnly && !inText.length)
+            throw new EditError(`all ${positions.length} matches are inside tags (attributes such as an attachment file name or a link address), not in the page text. ` +
+              "Nothing was replaced. To change them too set includeAttributes=true, or include the tag in find.");
+          if (inText.length < positions.length) skipped.push({ find: o.find.slice(0, 40), insideTags: positions.length - inText.length });
+          const targets = o.all ? inText : [positions[(o.occurrence ?? 1) - 1]];
           if (targets[0] === undefined) throw new EditError(`occurrence ${o.occurrence} out of range (found ${positions.length}).`);
           for (const p of [...targets].reverse()) splice(p, p + o.find.length, o.replace, o.op, o.find.slice(0, 40));
           break;
         }
         case "replace_section": {
-          const sec = findSection(s, o.section);
+          const sec = section(o.section);
           const body = toStorage(o.content, o.contentFormat);
           splice(o.keepHeading === false ? sec.start : sec.headingEnd, sec.end, body, o.op, sec.title);
           break;
         }
-        case "insert_before_section": { const sec = findSection(s, o.section); splice(sec.start, sec.start, toStorage(o.content, o.contentFormat), o.op, sec.title); break; }
+        case "insert_before_section": { const sec = section(o.section); splice(sec.start, sec.start, toStorage(o.content, o.contentFormat), o.op, sec.title); break; }
         case "insert_after_section":
-        case "append_to_section": { const sec = findSection(s, o.section); splice(sec.end, sec.end, toStorage(o.content, o.contentFormat), o.op, sec.title); break; }
-        case "delete_section": { const sec = findSection(s, o.section); splice(sec.start, sec.end, "", o.op, sec.title); break; }
+        case "append_to_section": { const sec = section(o.section); splice(sec.end, sec.end, toStorage(o.content, o.contentFormat), o.op, sec.title); break; }
+        case "delete_section": { const sec = section(o.section); splice(sec.start, sec.end, "", o.op, sec.title); break; }
         case "append": splice(s.length, s.length, toStorage(o.content, o.contentFormat), o.op); break;
         case "prepend": splice(0, 0, toStorage(o.content, o.contentFormat), o.op); break;
         default: throw new EditError(`unknown op ${(o as any).op}`);
@@ -141,7 +175,7 @@ export function applyEdits(storage: string, ops: EditOp[]): EditResult {
       throw e;
     }
   }
-  return { storage: s, changes };
+  return { storage: s, changes, skipped };
 }
 
 /** Slice of storage for one section (heading included). */
@@ -160,14 +194,51 @@ md.use({
       return `<ac:structured-macro ac:name="code">${language ? `<ac:parameter ac:name="language">${escapeXml(language)}</ac:parameter>` : ""}` +
         `<ac:plain-text-body><![CDATA[${safe}]]></ac:plain-text-body></ac:structured-macro>`;
     },
+    // A list made only of "- [ ]" / "- [x]" items becomes a Confluence task list, so the tasks can be ticked and are found by task reports.
+    list(token) {
+      if (token.ordered || !token.items.length || !token.items.every((it) => it.task)) return false;
+      return "<ac:task-list>" + token.items.map((it) => {
+        const body = this.parser.parse(it.tokens, false).trim().replace(/^<p>([\s\S]*)<\/p>$/, (m, inner) => (inner.includes("<p>") ? m : inner));
+        return `<ac:task><ac:task-status>${it.checked ? "complete" : "incomplete"}</ac:task-status><ac:task-body>${body}</ac:task-body></ac:task>`;
+      }).join("") + "</ac:task-list>";
+    },
   },
 });
+
+/** Gives every task that has no id one that is free on the page (ids are per page). Tasks that have an id are left as they are. */
+export function numberTasks(storage: string): string {
+  if (!/<ac:task>(?!\s*<ac:task-id>)/.test(storage)) return storage;
+  let max = 0;
+  for (const m of storage.matchAll(/<ac:task-id>(\d+)<\/ac:task-id>/g)) max = Math.max(max, Number(m[1]));
+  return storage.split(/(<!\[CDATA\[[\s\S]*?\]\]>)/).map((part, k) => (k % 2 ? part
+    : part.replace(/<ac:task>(?!\s*<ac:task-id>)/g, () => `<ac:task><ac:task-id>${++max}</ac:task-id>`))).join("");
+}
+
+const RICH: Array<[string, RegExp]> = [["images", /<ac:image\b/g], ["mentions", /<ri:user\b/g], ["tasks", /<ac:task>/g], ["tables", /<table\b/g],
+  ["pageLinks", /<ri:(?:page|blog-post)\b/g], ["attachmentLinks", /<ac:link\b[^>]*>\s*<ri:attachment\b/g]];
+/** Counts of the things markdown cannot carry (macros by name, images, mentions, tasks, …). */
+export function richCounts(storage: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of storage.matchAll(/<ac:structured-macro\b[^>]*\bac:name="([^"]+)"/g)) out[`macro:${m[1]}`] = (out[`macro:${m[1]}`] ?? 0) + 1;
+  for (const [name, re] of RICH) { const n = (storage.match(re) ?? []).length; if (n) out[name] = n; }
+  return out;
+}
+/** What a change took away: rich elements whose count went down, and headings that are gone. Undefined when nothing was. */
+export function removedByChange(before: string, after: string): { elements?: Record<string, number>; headings?: string[] } | undefined {
+  const a = richCounts(before), b = richCounts(after);
+  const elements = Object.fromEntries(Object.entries(a).map(([k, n]) => [k, n - (b[k] ?? 0)]).filter(([, n]) => (n as number) > 0));
+  const left = outline(after).map((h) => `${h.level}|${h.title}`);
+  const headings: string[] = [];
+  for (const h of outline(before)) { const k = left.indexOf(`${h.level}|${h.title}`); if (k === -1) headings.push(h.title); else left.splice(k, 1); }
+  if (!Object.keys(elements).length && !headings.length) return undefined;
+  return { ...(Object.keys(elements).length ? { elements } : {}), ...(headings.length ? { headings: headings.slice(0, 20) } : {}) };
+}
 
 export function markdownToStorage(markdown: string): string {
   let html = md.parse(markdown, { async: false }) as string;
   // XHTML: close void elements, drop GFM task checkboxes (render as text symbols)
   html = html
-    .replace(/<input[^>]*checked[^>]*>\s*/g, "☑ ")
+    .replace(/<input[^>]*checked[^>]*>\s*/g, "☑ ") // only in a list that mixes tasks with plain items
     .replace(/<input[^>]*type="checkbox"[^>]*>\s*/g, "☐ ")
     .replace(/<(br|hr)\s*>/g, "<$1/>")
     .replace(/<img([^>]*?)\s*\/?>/g, "<img$1/>");

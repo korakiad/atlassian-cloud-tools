@@ -7,7 +7,9 @@ node_modules/**
 dist/smoke.js
 dist/tools-meta.cjs
 dist/storage.test.js
+dist/tools.test.js
 dist/e2e.js
 dist/outline-size.js
 dist/e2e-copy.js
+dist/e2e-draft.js
 README.th.md

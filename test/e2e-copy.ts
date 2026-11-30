@@ -23,6 +23,13 @@ const storageOf = async (id: string) => (await c.request("GET", `/wiki/api/v2/pa
 const viewOf = async (id: string) => (await c.request("GET", `/wiki/api/v2/pages/${id}`, { query: { "body-format": "view" } })).body.view.value as string;
 const attachmentsOf = async (id: string) => (await c.request("GET", `/wiki/api/v2/pages/${id}/attachments`, { query: { limit: 50 } })).results as any[];
 
+/** A published test page, created straight through REST: confluence_create_page only makes drafts. */
+async function createPublished(parentId: string, title: string, storage: string): Promise<any> {
+  const parent = await c.request("GET", `/wiki/api/v2/pages/${parentId}`);
+  return c.request("POST", "/wiki/api/v2/pages", { body: { spaceId: parent.spaceId, parentId, title, status: "current",
+    body: { representation: "storage", value: storage } } });
+}
+
 async function uploadPng(pageId: string, name: string) {
   // 1x1 PNG
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -36,10 +43,10 @@ async function uploadPng(pageId: string, name: string) {
 async function main() {
   // ---------- 1. small source page with an attachment + image ----------
   console.log("## setup: source page with attachment-backed image");
-  const src: any = await tool("confluence_create_page").run(c, { parentId: PARENT, title: `Copy src ${stamp}`, bodyFormat: "storage",
-    body: `<h2>Intro</h2><p>see image</p><ac:image><ri:attachment ri:filename="pixel.png" /></ac:image>` +
+  const src = await createPublished(PARENT, `Copy src ${stamp}`,
+    `<h2>Intro</h2><p>see image</p><ac:image><ri:attachment ri:filename="pixel.png" /></ac:image>` +
       `<h2>Code</h2><ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[x < 1]]></ac:plain-text-body></ac:structured-macro>` +
-      `<h2>Version</h2><p>Release v1.0.0</p>` });
+      `<h2>Version</h2><p>Release v1.0.0</p>`);
   await uploadPng(src.id, "pixel.png");
   check((await attachmentsOf(src.id)).length === 1, `source ${src.id} has 1 attachment`);
 
@@ -91,8 +98,8 @@ async function main() {
 
   // ---------- 7. tree copy ----------
   console.log("\n## tree copy (parent + 2 children) with title prefix");
-  const root: any = await tool("confluence_create_page").run(c, { parentId: PARENT, title: `Tree ${stamp}`, body: "root" });
-  for (const k of [1, 2]) await tool("confluence_create_page").run(c, { parentId: root.id, title: `Tree ${stamp} child ${k}`, body: `child ${k}` });
+  const root = await createPublished(PARENT, `Tree ${stamp}`, "<p>root</p>");
+  for (const k of [1, 2]) await createPublished(root.id, `Tree ${stamp} child ${k}`, `<p>child ${k}</p>`);
   t0 = Date.now();
   let task: any = await tool("confluence_copy_page").run(c, { pageId: root.id, includeChildren: true, parentId: PARENT, titlePrefix: "Clone - " });
   while (task.finished === false) task = await tool("confluence_copy_page").run(c, { taskId: task.taskId });

@@ -55,6 +55,13 @@ const h = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 10)
 /** title -> hash of each section slice (titles are unique here except when duplicated on purpose) */
 const sectionHashes = (s: string) => new Map(outline(s).map((x) => [`${x.level}|${x.title}`, h(s.slice(x.start, x.end))]));
 
+/** A published test page, created straight through REST: confluence_create_page only makes drafts. */
+async function createPublished(title: string, storage: string) {
+  const parent = await c.request("GET", `/wiki/api/v2/pages/${process.env.E2E_PARENT}`);
+  return c.request("POST", "/wiki/api/v2/pages", { body: { spaceId: parent.spaceId, parentId: process.env.E2E_PARENT, title, status: "current",
+    body: { representation: "storage", value: storage } } });
+}
+
 async function getStorage(id: string) {
   const p = await c.request("GET", `/wiki/api/v2/pages/${id}`, { query: { "body-format": "storage" } });
   return { version: p.version.number as number, storage: p.body.storage.value as string };
@@ -90,8 +97,10 @@ async function step(name: string, pageId: string, ops: any[], expect: { macroDel
 async function main() {
   console.log(`creating page: ${N} sections, ${BIG.length} chars of storage`);
   const t0 = Date.now();
-  const created: any = await tool("confluence_create_page").run(c, { parentId: process.env.E2E_PARENT, title: `ACT e2e large macro page ${new Date().toISOString().slice(0, 19)}`, body: BIG, bodyFormat: "storage" });
-  console.log(`created ${created.id} v${created.version} in ${Date.now() - t0} ms\n${created.url}`);
+  const stamp = new Date().toISOString().slice(0, 19);
+  const created: any = await createPublished(`ACT e2e large macro page ${stamp}`, BIG);
+  const createdUrl = `${site.replace(/\/+$/, "")}/wiki${created._links?.webui}`;
+  console.log(`created ${created.id} v${created.version?.number} in ${Date.now() - t0} ms\n${createdUrl}`);
   const id = created.id;
   const v1 = await getStorage(id);
   console.log(`Confluence normalised storage: ${BIG.length} → ${v1.storage.length} chars; macros ${JSON.stringify(macroCounts(v1.storage))}`);
@@ -150,8 +159,49 @@ async function main() {
   // final render of the full page has no fatal error
   const md: any = await tool("confluence_get_page").run(c, { pageId: id });
   check(!!md.body && !/fatal-render-error/.test(md.body), `full page renders (${md.body.length} markdown chars, version ${md.version})`);
+  // what a reader must not lose in markdown: table rows (merged cells repeated), task state, code as written
+  check(md.body.includes("| Key | Value | Value |") && /\| k\d+ \| c \| /.test(md.body), "tables are read as tables, a merged cell repeated in each row it covers");
+  check(/^- \[ \] Task \d+/m.test(md.body), "tasks are read with their state");
+  check(md.body.includes("```java\nclass C") && md.body.includes('int x = ') && !md.body.includes("\\_"), "code blocks are read as code, unescaped");
 
-  console.log(`\npage: ${created.url}\n${failures ? `${failures} FAILURE(S)` : "ALL CHECKS PASSED"}`);
+  // missing expectedVersion must not save
+  const noVersion: any = await tool("confluence_edit_page").run(c, { pageId: id, operations: [{ op: "append", content: "should not save" }] }).catch((e) => ({ error: e.message }));
+  console.log(`\n## missing expectedVersion`);
+  check(/expectedVersion is required/.test(noVersion.error ?? "") && (await getStorage(id)).version === cur.version, `refused: ${noVersion.error}`);
+
+  // create_page makes an unpublished draft; editing it keeps it a draft (the two pages made here are removed again)
+  console.log(`\n## create_page → unpublished draft`);
+  try {
+    const d: any = await tool("confluence_create_page").run(c, { parentId: process.env.E2E_PARENT, title: `ACT e2e draft ${stamp}`, body: "# Draft\n\nfirst text" });
+    check(d.ok && d.status === "draft" && d.version === 1, `created ${d.id} status=${d.status} v${d.version}\n        url=${d.url}\n        editUrl=${d.editUrl}`);
+    const dRead: any = await tool("confluence_get_page").run(c, { pageId: d.id, format: "storage" });
+    check(dRead.status === "draft" && dRead.body.includes("first text"), `the draft is readable (status ${dRead.status}, v${dRead.version}, ${dRead.body.length} chars)`);
+    // a draft stays at version 1, so the time of its last save is what a write is checked against
+    const noTime: any = await tool("confluence_edit_page").run(c, { pageId: d.id, expectedVersion: dRead.version, operations: [{ op: "append", content: "no" }] });
+    check(noTime.reason === "draft_needs_last_modified", `a draft edit without expectedLastModified is refused (${noTime.reason})`);
+    check(dRead.lastModified === d.lastModified, `create answers the save time a read returns (${d.lastModified})`);
+    const dEdit: any = await tool("confluence_edit_page").run(c, { pageId: d.id, expectedVersion: dRead.version, expectedLastModified: dRead.lastModified,
+      operations: [{ op: "append", content: "second text" }] });
+    const dAfter: any = await tool("confluence_get_page").run(c, { pageId: d.id, format: "storage" });
+    check(dEdit.ok && dEdit.status === "draft" && dAfter.status === "draft" && dAfter.body.includes("first text") && dAfter.body.includes("second text"),
+      `an edit keeps it a draft (status ${dAfter.status}, v${dAfter.version})`);
+    check(dEdit.lastModified === dAfter.lastModified && dAfter.lastModified !== dRead.lastModified, `the save time moved and the edit answers the new one (${dAfter.lastModified})`);
+    const old: any = await tool("confluence_update_page").run(c, { pageId: d.id, expectedVersion: 1, expectedLastModified: dRead.lastModified, body: "from the old read" });
+    const dKept: any = await tool("confluence_get_page").run(c, { pageId: d.id, format: "storage" });
+    check(old.reason === "draft_changed" && dKept.body.includes("second text"), `a write based on the earlier read is refused and the draft is kept (${old.reason})`);
+    await c.request("DELETE", `/wiki/api/v2/pages/${d.id}`, { query: { draft: true } });
+  } catch (e) { check(false, `draft flow threw: ${(e as Error).message}`); }
+
+  // an empty page must read as empty: the tools refuse an answer that has no body at all
+  console.log(`\n## empty page`);
+  try {
+    const empty: any = await createPublished(`ACT e2e empty ${stamp}`, "");
+    const eRead: any = await tool("confluence_get_page").run(c, { pageId: empty.id, format: "storage" });
+    check(eRead.body === "", `empty page ${empty.id} reads as "" (v${eRead.version})`);
+    await c.request("DELETE", `/wiki/api/v2/pages/${empty.id}`);
+  } catch (e) { check(false, `empty page flow threw: ${(e as Error).message}`); }
+
+  console.log(`\npage: ${createdUrl}\n${failures ? `${failures} FAILURE(S)` : "ALL CHECKS PASSED"}`);
   process.exitCode = failures ? 1 : 0;
 }
 main().catch((e) => { console.error("FATAL", e); process.exitCode = 1; });
