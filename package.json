@@ -2,7 +2,7 @@
   "name": "atlassian-cloud-tools",
   "displayName": "Atlassian Cloud Tools for Copilot",
   "description": "Jira + Confluence Cloud tools for GitHub Copilot agent mode (per-user API token).",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "publisher": "internal",
   "private": true,
   "license": "MIT",
