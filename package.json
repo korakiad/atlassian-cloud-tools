@@ -1,7 +1,7 @@
 {
   "name": "atlassian-cloud-tools",
   "displayName": "Atlassian Cloud Tools for Copilot",
-  "description": "Jira + Confluence Cloud tools for GitHub Copilot agent mode (per-user API token).",
+  "description": "Jira + Confluence Cloud tools for GitHub Copilot agent mode, shaped after the Atlassian MCP server (per-user API token).",
   "version": "0.7.0",
   "publisher": "internal",
   "private": true,
@@ -60,310 +60,244 @@
     ],
     "languageModelTools": [
       {
-        "name": "jira_search_issues",
-        "displayName": "Jira: Search issues (JQL)",
-        "toolReferenceName": "jiraSearch",
+        "name": "getConfluenceContent",
+        "displayName": "Confluence: Get content",
+        "toolReferenceName": "getConfluenceContent",
         "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
+        "icon": "$(book)",
         "tags": [
           "atlassian",
-          "jira",
+          "confluence",
           "read"
         ],
-        "userDescription": "Jira: Search issues (JQL)",
-        "modelDescription": "Search Jira Cloud issues with JQL and return a compact list (key, summary, status, assignee, updated). JQL must be bounded (e.g. include project = X or updated >= -30d). Users are identified by accountId on Cloud, not usernames: use currentUser() or look up ids with jira_find_users. Page with nextPageToken until isLast is true. Use jira_get_issue for full details.",
+        "userDescription": "Confluence: Get content",
+        "modelDescription": "Read Confluence content by id or URL: a page, live doc or blog post (also a comment by its id; folders, whiteboards, databases and embeds by title and place only). detail: summary = title + excerpt + counts (default, cheap; the excerpt is only the first part of the text, so it is not enough to answer questions about the page); outline = every heading with its level and data-local-id; full = the whole body (use it to answer questions about the content and before any edit). content_format: html (default) keeps everything: every node has a data-local-id that updateConfluenceContent edits can name, and dates, statuses, mentions, emoji, task and decision state, panels, layouts and macros are all there. markdown is for plain reading only: the result lists in lostFeatures what markdown could not carry. The result has snapshotToken: pass it to updateConfluenceContent. draft=true reads the unpublished draft of a page or blog post instead of the published version. Confluence HTML is not standard HTML: read the format guide once (executeRead name=getContentFormatGuide inputs={toolName:\"updateConfluencePage\"}) before writing any.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "jql": {
+            "content_id": {
               "type": "string",
-              "description": "JQL query, e.g. project = ABC AND statusCategory != Done ORDER BY updated DESC"
+              "description": "Numeric content id, or a tiny link key (the part after /wiki/x/). One of content_id or content_url is required."
             },
-            "maxResults": {
-              "type": "number",
-              "description": "Max issues to return (1-100, default 25)"
+            "content_url": {
+              "type": "string",
+              "description": "Full URL of the content (…/pages/{id}/…, …/blog/…/{id}, /wiki/x/{key}, …/folder/{id}). Prefer this for URLs copied from Confluence."
             },
-            "extraFields": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Extra field ids or names to include (e.g. 'Story Points', 'Sprint')."
+            "detail": {
+              "type": "string",
+              "description": "summary (default), outline or full",
+              "enum": [
+                "summary",
+                "outline",
+                "full"
+              ]
             },
-            "nextPageToken": {
+            "content_format": {
               "type": "string",
-              "description": "Token from a previous call to get the next page"
-            }
-          },
-          "required": [
-            "jql"
-          ]
-        }
-      },
-      {
-        "name": "jira_get_issue",
-        "displayName": "Jira: Get issue",
-        "toolReferenceName": "jiraIssue",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "read"
-        ],
-        "userDescription": "Jira: Get issue",
-        "modelDescription": "Get one Jira Cloud issue by key (e.g. ABC-123) with description as markdown, links, and the latest comments. Issue keys are kept by the DC→Cloud migration, so old keys still work.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "issueKey": {
-              "type": "string",
-              "description": "Issue key or id, e.g. ABC-123"
+              "description": "html (default) or markdown",
+              "enum": [
+                "html",
+                "markdown"
+              ]
             },
-            "maxComments": {
-              "type": "number",
-              "description": "Latest comments to include (0-50, default 10)"
-            },
-            "extraFields": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Extra field ids or names, e.g. 'Story Points', 'Acceptance Criteria'."
-            }
-          },
-          "required": [
-            "issueKey"
-          ]
-        }
-      },
-      {
-        "name": "jira_find_users",
-        "displayName": "Jira: Find users",
-        "toolReferenceName": "jiraUsers",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "read"
-        ],
-        "userDescription": "Jira: Find users",
-        "modelDescription": "Find Jira Cloud users by name or email and return their accountId. On Cloud, JQL and assignments need accountId; old Data Center usernames (e.g. assignee = jsmith) no longer work.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "query": {
-              "type": "string",
-              "description": "Name, display name or email"
-            }
-          },
-          "required": [
-            "query"
-          ]
-        }
-      },
-      {
-        "name": "jira_get_transitions",
-        "displayName": "Jira: Get transitions",
-        "toolReferenceName": "jiraTransitions",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "read"
-        ],
-        "userDescription": "Jira: Get transitions",
-        "modelDescription": "List the workflow transitions currently available for an issue (id, name, target status). Use before jira_transition_issue.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "issueKey": {
-              "type": "string",
-              "description": "Issue key, e.g. ABC-123"
-            }
-          },
-          "required": [
-            "issueKey"
-          ]
-        }
-      },
-      {
-        "name": "jira_list_fields",
-        "displayName": "Jira: List fields",
-        "toolReferenceName": "jiraFields",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "read"
-        ],
-        "userDescription": "Jira: List fields",
-        "modelDescription": "List Jira fields (id, name, custom, type), optionally filtered by name. Custom field ids (customfield_NNNNN) usually differ after a DC→Cloud migration, so look them up here instead of hard-coding them.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "nameContains": {
-              "type": "string",
-              "description": "Case-insensitive filter on field name"
+            "draft": {
+              "type": "boolean",
+              "description": "Read the draft instead of the published version (pages and blog posts)"
             }
           },
           "required": []
         }
       },
       {
-        "name": "jira_list_projects",
-        "displayName": "Jira: List projects",
-        "toolReferenceName": "jiraProjects",
+        "name": "createConfluenceContent",
+        "displayName": "Confluence: Create content",
+        "toolReferenceName": "createConfluenceContent",
         "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
+        "icon": "$(book)",
         "tags": [
           "atlassian",
-          "jira",
-          "read"
-        ],
-        "userDescription": "Jira: List projects",
-        "modelDescription": "List Jira projects visible to the user (key, name, type), optionally filtered by text.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "query": {
-              "type": "string",
-              "description": "Filter by project key or name"
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "jira_add_comment",
-        "displayName": "Jira: Add comment",
-        "toolReferenceName": "jiraComment",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
+          "confluence",
           "write"
         ],
-        "userDescription": "Jira: Add comment",
-        "modelDescription": "Add a comment to a Jira issue. Write the body in Jira wiki markup (h3. Heading, *bold*, - bullet, {code}…{code}, [text|url]).",
+        "userDescription": "Confluence: Create content",
+        "modelDescription": "Create Confluence content: a page, live doc or blog post with a body, or an empty folder, whiteboard or database, or an embed of a URL. parent: { spaceId } for the top of a space, { parentContentId } (or { parentContentUrl }) to create under existing content, or both. body: { format: \"html\" | \"markdown\", value }. Prefer HTML (panels, layouts, statuses, dates, mentions, macros); use markdown only for plain text. Confluence HTML is not standard HTML: read the format guide once before writing (executeRead name=getContentFormatGuide inputs={toolName:\"createConfluencePage\"}). A page or blog post is created as an UNPUBLISHED DRAFT unless draft=false: the user reviews it in Confluence and publishes it, so give them the returned editUrl. A live doc has no draft step: it is visible as soon as it is created.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "issueKey": {
+            "contentType": {
               "type": "string",
-              "description": "Issue key, e.g. ABC-123"
+              "description": "page, live_doc, blogpost, folder, whiteboard, database or embed",
+              "enum": [
+                "page",
+                "live_doc",
+                "blogpost",
+                "folder",
+                "whiteboard",
+                "database",
+                "embed",
+                "smart_link"
+              ]
             },
-            "body": {
+            "title": {
               "type": "string",
-              "description": "Comment text in Jira wiki markup"
-            }
-          },
-          "required": [
-            "issueKey",
-            "body"
-          ]
-        }
-      },
-      {
-        "name": "jira_transition_issue",
-        "displayName": "Jira: Transition issue",
-        "toolReferenceName": "jiraTransition",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "write"
-        ],
-        "userDescription": "Jira: Transition issue",
-        "modelDescription": "Move an issue through its workflow. Give transitionId (from jira_get_transitions) or toStatus (target status name).",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "issueKey": {
-              "type": "string",
-              "description": "Issue key"
+              "description": "Title (1-255 characters)"
             },
-            "transitionId": {
-              "type": "string",
-              "description": "Transition id"
-            },
-            "toStatus": {
-              "type": "string",
-              "description": "Target status name, e.g. In Progress"
-            }
-          },
-          "required": [
-            "issueKey"
-          ]
-        }
-      },
-      {
-        "name": "jira_create_issue",
-        "displayName": "Jira: Create issue",
-        "toolReferenceName": "jiraCreate",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(issues)",
-        "tags": [
-          "atlassian",
-          "jira",
-          "write"
-        ],
-        "userDescription": "Jira: Create issue",
-        "modelDescription": "Create a Jira issue. description uses Jira wiki markup. fields may set extra fields by id or name (e.g. {\"Story Points\": 3}); names are resolved to the Cloud field ids. Assignee must be an accountId.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "projectKey": {
-              "type": "string",
-              "description": "Project key"
-            },
-            "issueType": {
-              "type": "string",
-              "description": "Issue type name, e.g. Task, Bug, Story"
-            },
-            "summary": {
-              "type": "string",
-              "description": "Summary"
-            },
-            "description": {
-              "type": "string",
-              "description": "Description in Jira wiki markup"
-            },
-            "assigneeAccountId": {
-              "type": "string",
-              "description": "accountId from jira_find_users"
-            },
-            "labels": {
-              "type": "array",
-              "items": {
-                "type": "string"
+            "parent": {
+              "type": "object",
+              "description": "Where to create it: { spaceId }, { parentContentId }, { parentContentUrl }, or spaceId together with parentContentId.",
+              "properties": {
+                "spaceId": {
+                  "type": "string",
+                  "description": "Numeric space id"
+                },
+                "spaceKey": {
+                  "type": "string",
+                  "description": "Space key (resolved to the space id)"
+                },
+                "parentContentId": {
+                  "type": "string",
+                  "description": "Id of the parent content"
+                },
+                "parentContentUrl": {
+                  "type": "string",
+                  "description": "URL of the parent content"
+                }
               }
             },
-            "parentKey": {
-              "type": "string",
-              "description": "Parent issue key (for sub-tasks / child issues)"
-            },
-            "fields": {
+            "body": {
               "type": "object",
-              "description": "Extra fields: {fieldIdOrName: value}"
+              "description": "Doc types: { format: \"html\" | \"markdown\", value }. Embed: { format: \"url\", value: \"https://…\" }. Folders, whiteboards and databases are created empty.",
+              "properties": {
+                "format": {
+                  "type": "string",
+                  "description": "html (default), markdown, or url for an embed"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The content"
+                }
+              }
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "Pages and blog posts: true (default) creates an unpublished draft; false publishes at once"
+            },
+            "private": {
+              "type": "boolean",
+              "description": "Only the creator can view and edit it"
             }
           },
           "required": [
-            "projectKey",
-            "issueType",
-            "summary"
+            "contentType",
+            "title",
+            "parent"
           ]
         }
       },
       {
-        "name": "confluence_search",
+        "name": "updateConfluenceContent",
+        "displayName": "Confluence: Update content",
+        "toolReferenceName": "updateConfluenceContent",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(book)",
+        "tags": [
+          "atlassian",
+          "confluence",
+          "write"
+        ],
+        "userDescription": "Confluence: Update content",
+        "modelDescription": "Update a Confluence page, live doc or blog post: edit named nodes, replace the whole body, and/or change the title. First read it with getConfluenceContent (detail=full, content_format=html) and pass the snapshotToken of that read; if the content changed since, the update answers snapshot_stale and you must read again and rebuild the change (do not resend the same input with the new token). Every successful update returns the next token. PREFER edits: an array of { name, localId, value, arguments } applied in order, where name is one of replaceNode, insertNodeAfter, insertNodeBefore, deleteNode, removeNodes, moveNode, appendNodeToEnd, setAttrs, localId is the data-local-id of a node from your read and value is HTML in the format of the guide. replaceNode / insertNodeBefore / insertNodeAfter take value (one or more nodes of the kind that fits that place: blocks for a block, <li> for a list item, <tr> for a row, text for the inside of a paragraph is NOT a node: replace the paragraph itself); deleteNode takes only localId; removeNodes takes arguments.localIds; appendNodeToEnd takes value (and optionally localId of a container, otherwise the end of the page); moveNode takes arguments { targetLocalId, position: \"after\" | \"before\" }; setAttrs takes arguments.attrs (ADF attribute names, null removes one). Only the named nodes change; everything else on the page is saved back exactly as it was. If any edit cannot be applied, nothing is saved. body { format: \"html\" | \"markdown\", value } replaces the WHOLE body instead (mutually exclusive with edits): HTML you read and changed keeps what you kept; markdown is refused when the page holds content markdown cannot carry. title alone renames. dryRun=true checks the change with Confluence and returns the resulting HTML without saving. draft=true saves to the draft instead of publishing (pages and blog posts; it needs the token of a draft=true read). Content that was never published (created as a draft) stays a draft when it is updated; draft=false publishes it. The draft of content that is already published can be saved (draft=true) but not published from here: the user publishes it in Confluence. Confluence HTML is not standard HTML: read the format guide once before writing (executeRead name=getContentFormatGuide inputs={toolName:\"updateConfluencePage\"}).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "description": "Numeric content id. One of contentId or contentUrl is required."
+            },
+            "contentUrl": {
+              "type": "string",
+              "description": "Full URL of the content. One of contentId or contentUrl is required."
+            },
+            "snapshotToken": {
+              "type": "string",
+              "description": "The snapshotToken of your most recent getConfluenceContent or updateConfluenceContent result for this content. Required."
+            },
+            "edits": {
+              "type": "array",
+              "description": "Edits by node id, applied in order. Each: { name (replaceNode, insertNodeAfter, insertNodeBefore, deleteNode, removeNodes, moveNode, appendNodeToEnd, setAttrs), localId, value (HTML), arguments }. Mutually exclusive with body.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Operation name"
+                  },
+                  "localId": {
+                    "type": "string",
+                    "description": "data-local-id of the target node"
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "HTML for the new node(s)"
+                  },
+                  "arguments": {
+                    "type": "object",
+                    "description": "removeNodes: { localIds: [...] }; moveNode: { targetLocalId, position }; setAttrs: { attrs: {...} }"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            },
+            "body": {
+              "type": "object",
+              "description": "Whole-body replacement: { format: \"html\" | \"markdown\", value }. Prefer HTML. Mutually exclusive with edits.",
+              "properties": {
+                "format": {
+                  "type": "string",
+                  "description": "html (default) or markdown",
+                  "enum": [
+                    "html",
+                    "markdown"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The new body"
+                }
+              }
+            },
+            "title": {
+              "type": "string",
+              "description": "New title (1-255 characters). Omit to keep the title."
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "Save to the draft instead of publishing (pages and blog posts)"
+            },
+            "dryRun": {
+              "type": "boolean",
+              "description": "Check the change with Confluence and return the resulting HTML; nothing is saved"
+            },
+            "versionMessage": {
+              "type": "string",
+              "description": "Version comment"
+            },
+            "minorEdit": {
+              "type": "boolean",
+              "description": "Mark the new version as a minor edit (watchers are not notified)"
+            }
+          },
+          "required": [
+            "snapshotToken"
+          ]
+        }
+      },
+      {
+        "name": "searchConfluence",
         "displayName": "Confluence: Search (CQL)",
-        "toolReferenceName": "confluenceSearch",
+        "toolReferenceName": "searchConfluence",
         "canBeReferencedInPrompt": true,
         "icon": "$(book)",
         "tags": [
@@ -372,898 +306,521 @@
           "read"
         ],
         "userDescription": "Confluence: Search (CQL)",
-        "modelDescription": "Search Confluence Cloud with CQL, or with plain text (converted to: text ~ \"…\" AND type in (page, blogpost)). Returns id, title, space, url, excerpt. Page ids changed in the DC→Cloud migration; always use ids returned here. Page with cursor.",
+        "modelDescription": "Search Confluence content with CQL. Examples: type = page AND space = \"DEV\"; title ~ \"onboarding\" AND lastmodified > \"2025-01-01\"; text ~ \"release notes\" AND type IN (page, blogpost) ORDER BY lastmodified DESC; creator = currentUser(). Returns id, type, title, space, url, last modified and an excerpt per result; read one with getConfluenceContent. Page with cursor.",
         "inputSchema": {
           "type": "object",
           "properties": {
             "cql": {
               "type": "string",
-              "description": "CQL, e.g. space = ENG AND title ~ \"release\" ORDER BY lastmodified DESC"
+              "description": "CQL query (max 4096 characters)"
             },
-            "text": {
+            "cqlcontext": {
               "type": "string",
-              "description": "Plain-text search, used when cql is not given"
-            },
-            "spaceKey": {
-              "type": "string",
-              "description": "Optional space key to restrict a text search"
+              "description": "JSON-encoded execution context, e.g. {\"spaceKey\":\"DEV\"}; restricts the search to that scope"
             },
             "limit": {
               "type": "number",
-              "description": "Max results (1-50, default 10)"
+              "description": "Results per page (1-100, default 25)"
             },
             "cursor": {
               "type": "string",
-              "description": "Cursor from a previous call"
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "confluence_get_page",
-        "displayName": "Confluence: Get page",
-        "toolReferenceName": "confluencePage",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "read"
-        ],
-        "userDescription": "Confluence: Get page",
-        "modelDescription": "Read a Confluence Cloud page, live doc or blog post. Accepts pageId or a Cloud URL: page, blog post or tiny link /wiki/x/… (for old Data Center links call atlassian_resolve_link first). For LARGE pages call with outline=true first: it returns the heading tree with section ids (s1, s2, …) and sizes; then read only the section you need with section=\"s3\" or the heading text. format=markdown (default) is for reading/summarising; format=storage returns the raw Confluence XHTML, which you need for exact replace_text edits with confluence_edit_page. Always note the returned version for edits. version=N reads an older version (numbers from confluence_get_page_info); draft=true reads the unpublished draft of a page (for reading only). Markdown keeps tables, struck-out text (~~old~~: no longer valid), task state (- [x] done) and code blocks; text colour and the content of dynamic macros (Jira issue lists, child-page lists, includes) are not in it. If the result has unpublishedChanges, warning or readOnly, pass that on to the user.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
+              "description": "Cursor returned by a previous call"
+            },
+            "expand": {
               "type": "string",
-              "description": "Numeric page or blog post id"
-            },
-            "url": {
-              "type": "string",
-              "description": "Confluence Cloud page / blog post URL or tiny link"
-            },
-            "version": {
-              "type": "number",
-              "description": "Read this historical version number instead of the current one"
-            },
-            "draft": {
-              "type": "boolean",
-              "description": "Read the unpublished draft (pending edits) instead of the published version"
-            },
-            "outline": {
-              "type": "boolean",
-              "description": "Return only the heading outline instead of the body. Items are [sectionId, level, title, chars]. On huge pages only the top levels are shown; drill down with outlineUnder, filter with headingContains, page with outlineOffset."
-            },
-            "outlineUnder": {
-              "type": "string",
-              "description": "outline: list only the headings inside this section (id or heading text)"
-            },
-            "headingContains": {
-              "type": "string",
-              "description": "outline: only headings whose title contains this text (case-insensitive)"
-            },
-            "maxLevel": {
-              "type": "number",
-              "description": "outline: deepest heading level to include (1-6). Default: as deep as fits"
-            },
-            "outlineOffset": {
-              "type": "number",
-              "description": "outline: skip this many items (use nextOffset from the previous call)"
-            },
-            "section": {
-              "type": "string",
-              "description": "Section id from outline (e.g. s3) or exact heading text; returns only that section"
-            },
-            "format": {
-              "type": "string",
-              "description": "markdown (default) or storage",
-              "enum": [
-                "markdown",
-                "storage"
-              ]
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "confluence_list_children",
-        "displayName": "Confluence: List children",
-        "toolReferenceName": "confluenceChildren",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "read"
-        ],
-        "userDescription": "Confluence: List children",
-        "modelDescription": "List the direct children of a Confluence page or folder (id, type, title). Children can be pages, folders, whiteboards, databases or embeds; only pages can be read with confluence_get_page. Set depth (2-10) to list the whole subtree instead: each item then has depth and parentId. If nextCursor is returned there are more: call again with cursor.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Parent page id or Cloud page URL (a folder id works too)"
-            },
-            "depth": {
-              "type": "number",
-              "description": "1 (default) = direct children only; 2-10 = descendants down to that depth"
-            },
-            "limit": {
-              "type": "number",
-              "description": "Max children per call (1-250, default 100)"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "nextCursor from a previous call"
+              "description": "Comma-separated content properties to expand on each result (e.g. space, version). Use sparingly."
             }
           },
           "required": [
-            "pageId"
+            "cql"
           ]
         }
       },
       {
-        "name": "confluence_get_page_info",
-        "displayName": "Confluence: Page info (path, labels, versions)",
-        "toolReferenceName": "confluencePageInfo",
+        "name": "getJiraIssue",
+        "displayName": "Jira: Get issue",
+        "toolReferenceName": "getJiraIssue",
         "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
+        "icon": "$(issues)",
         "tags": [
           "atlassian",
-          "confluence",
+          "jira",
           "read"
         ],
-        "userDescription": "Confluence: Page info (path, labels, versions)",
-        "modelDescription": "Metadata of a Confluence page or blog post without its body: title, status, space, ancestors (the path from the space root down to the parent), labels, and the latest versions (number, author, date, message). Read an older version's content with confluence_get_page version=N; roll back with confluence_restore_version.",
+        "userDescription": "Jira: Get issue",
+        "modelDescription": "Get one Jira issue by key, id or URL: summary, type, status, priority, people, labels, links, description, and how many comments it has (read the comments with listJiraIssueComments). fields adds other fields by name or id (e.g. [\"Story Points\", \"Sprint\"]); they come back under customFields. Rich text comes as HTML by default, which keeps mentions, statuses, panels, tables and media and can be sent back to editJiraIssue unchanged.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "pageId": {
+            "issueIdOrKey": {
               "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
+              "description": "Issue key (PROJ-123), numeric id, or a Jira issue URL"
             },
-            "versionLimit": {
-              "type": "number",
-              "description": "How many versions to list, newest first (0-50, default 5)"
-            },
-            "versionCursor": {
-              "type": "string",
-              "description": "nextVersionCursor from a previous call"
-            }
-          },
-          "required": [
-            "pageId"
-          ]
-        }
-      },
-      {
-        "name": "confluence_get_comments",
-        "displayName": "Confluence: Get comments",
-        "toolReferenceName": "confluenceComments",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "read"
-        ],
-        "userDescription": "Confluence: Get comments",
-        "modelDescription": "Read the comments of a Confluence page or blog post as markdown: footer comments (below the page) and inline comments (anchored to highlighted text, returned in highlighted), each with its replies. Reply with confluence_add_comment parentCommentId.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
-            },
-            "kind": {
-              "type": "string",
-              "description": "footer, inline or all (default)",
-              "enum": [
-                "all",
-                "footer",
-                "inline"
-              ]
-            },
-            "includeReplies": {
-              "type": "boolean",
-              "description": "Fetch the replies of each comment (default true)"
-            },
-            "includeResolved": {
-              "type": "boolean",
-              "description": "Include resolved inline comments (default true)"
-            },
-            "limit": {
-              "type": "number",
-              "description": "Max top-level comments per kind (1-100, default 25)"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "nextCursor from a previous call; needs kind=footer or kind=inline"
-            }
-          },
-          "required": [
-            "pageId"
-          ]
-        }
-      },
-      {
-        "name": "confluence_list_attachments",
-        "displayName": "Confluence: List attachments",
-        "toolReferenceName": "confluenceAttachments",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "read"
-        ],
-        "userDescription": "Confluence: List attachments",
-        "modelDescription": "List the files attached to a Confluence page or blog post (title, media type, size, version, download URL). Filter by exact filename or media type. In storage XHTML an attachment is referenced as <ri:attachment ri:filename=\"name.png\"/>.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
-            },
-            "filename": {
-              "type": "string",
-              "description": "Exact file name to look for"
-            },
-            "mediaType": {
-              "type": "string",
-              "description": "Media type filter, e.g. image/png"
-            },
-            "limit": {
-              "type": "number",
-              "description": "Max attachments per call (1-250, default 50)"
-            },
-            "cursor": {
-              "type": "string",
-              "description": "nextCursor from a previous call"
-            }
-          },
-          "required": [
-            "pageId"
-          ]
-        }
-      },
-      {
-        "name": "confluence_list_spaces",
-        "displayName": "Confluence: List spaces",
-        "toolReferenceName": "confluenceSpaces",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "read"
-        ],
-        "userDescription": "Confluence: List spaces",
-        "modelDescription": "List Confluence spaces (id, key, name, type). Space keys are kept by the migration; space ids are new.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "nameContains": {
-              "type": "string",
-              "description": "Case-insensitive filter on name or key"
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "confluence_edit_page",
-        "displayName": "Confluence: Edit page (partial)",
-        "toolReferenceName": "confluenceEdit",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Edit page (partial)",
-        "modelDescription": "PREFERRED way to change an existing Confluence page: apply targeted edits without resending the whole page. Untouched parts (macros, layouts, embeds) are kept exactly. Operations run in order: replace_text {find, replace, occurrence?|all?} works on raw storage XHTML (read it with confluence_get_page format=storage); all=true replaces the matches in the page text and leaves those inside tags (attachment file names, link addresses) alone unless includeAttributes=true; replace_section {section, content, keepHeading=true} replaces everything under a heading, sub-headings included; insert_before_section / insert_after_section / append_to_section {section, content}; delete_section {section}; append / prepend {content}. section = id from outline (s3) or exact heading text. content is markdown by default (code blocks become Confluence code macros, a list of - [ ] items becomes a task list) or contentFormat=storage for raw XHTML. Markdown cannot carry macros, images, @mentions or page links: a section rewritten from a markdown read loses them, and the result lists what was removed (removed). When a section holds such elements, change the text with replace_text instead, or check with dryRun first. expectedVersion is required: the version returned by your last read; if the page changed since, the edit is refused and you must read it again. For an unpublished draft also pass expectedLastModified (lastModified of your last read): a draft stays at version 1, so its save time tells whether it changed. Section ids belong to one version: in one call they always name the sections of the page as you read it, also after earlier operations; after a successful edit, read the outline again before another edit that uses a section id. Use dryRun=true to validate and preview without saving. An unpublished draft stays a draft: publishing is done by the user in Confluence.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page id"
-            },
-            "expectedVersion": {
-              "type": "number",
-              "description": "Version returned by your last read of the page; the edit is refused if the page changed since"
-            },
-            "expectedLastModified": {
-              "type": "string",
-              "description": "Unpublished drafts only: lastModified returned by your last read of the draft; the edit is refused if the draft was saved since"
-            },
-            "operations": {
-              "type": "array",
-              "minItems": 1,
-              "maxItems": 25,
-              "description": "Edit operations, applied in order",
-              "items": {
-                "type": "object",
-                "required": [
-                  "op"
-                ],
-                "properties": {
-                  "op": {
-                    "type": "string",
-                    "description": "Operation",
-                    "enum": [
-                      "replace_text",
-                      "replace_section",
-                      "insert_before_section",
-                      "insert_after_section",
-                      "append_to_section",
-                      "delete_section",
-                      "append",
-                      "prepend"
-                    ]
-                  },
-                  "section": {
-                    "type": "string",
-                    "description": "Section id (s3) or exact heading text"
-                  },
-                  "find": {
-                    "type": "string",
-                    "description": "replace_text: exact storage XHTML to find"
-                  },
-                  "replace": {
-                    "type": "string",
-                    "description": "replace_text: replacement storage XHTML"
-                  },
-                  "occurrence": {
-                    "type": "number",
-                    "description": "replace_text: which match (1-based) when find occurs several times"
-                  },
-                  "all": {
-                    "type": "boolean",
-                    "description": "replace_text: replace every match in the page text"
-                  },
-                  "includeAttributes": {
-                    "type": "boolean",
-                    "description": "replace_text with all: also replace matches inside tags (attachment file names, link addresses)"
-                  },
-                  "content": {
-                    "type": "string",
-                    "description": "New content (markdown by default)"
-                  },
-                  "contentFormat": {
-                    "type": "string",
-                    "description": "markdown (default) or storage",
-                    "enum": [
-                      "markdown",
-                      "storage"
-                    ]
-                  },
-                  "keepHeading": {
-                    "type": "boolean",
-                    "description": "replace_section: keep the heading itself (default true)"
-                  }
-                }
-              }
-            },
-            "dryRun": {
-              "type": "boolean",
-              "description": "Validate with Confluence and return a preview; nothing is saved"
-            },
-            "versionMessage": {
-              "type": "string",
-              "description": "Version comment"
-            },
-            "minorEdit": {
-              "type": "boolean",
-              "description": "Mark as minor edit (no notifications to watchers)"
-            }
-          },
-          "required": [
-            "pageId",
-            "expectedVersion",
-            "operations"
-          ]
-        }
-      },
-      {
-        "name": "confluence_copy_page",
-        "displayName": "Confluence: Copy / clone page",
-        "toolReferenceName": "confluenceCopy",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Copy / clone page",
-        "modelDescription": "Clone a Confluence page server-side. The content never passes through the chat, so it works for very large pages (1 MB+, thousands of macros). Attachments, labels and content properties are copied by default, so images keep working. Options: keepSections (copy only these sections, by id from outline or exact heading text, in the given order); operations (same edit operations as confluence_edit_page, applied to the copy before it is created, e.g. replace_text of a version string; section ids in them are those of the source page, and with keepSections they must be among the kept sections); includeChildren (copy the whole page tree; titles get titlePrefix or titleSearch→titleReplace; cannot be combined with keepSections/operations). Destination: parentId or spaceKey; default is next to the source (same parent). If the title already exists Confluence appends \" (2)\"; the returned title is the real one. Use dryRun=true to validate and preview without creating. A tree copy runs as a background task: if it is still running, call again with taskId.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Source page id"
-            },
-            "url": {
-              "type": "string",
-              "description": "Source Confluence Cloud page URL"
-            },
-            "title": {
-              "type": "string",
-              "description": "Title of the new page (single-page copy). Default: '<source title> (copy)'"
-            },
-            "parentId": {
-              "type": "string",
-              "description": "Destination parent page id"
-            },
-            "spaceKey": {
-              "type": "string",
-              "description": "Destination space key (copied to the space root)"
-            },
-            "keepSections": {
+            "fields": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Copy only these sections (ids like s3 or heading text)"
+              "description": "Extra fields to return, by name or id (e.g. \"Story Points\", \"customfield_10010\"). [\"*all\"] returns every field (large)."
             },
-            "keepPreamble": {
-              "type": "boolean",
-              "description": "With keepSections: also keep content before the first heading (default false)"
-            },
-            "operations": {
-              "type": "array",
-              "description": "Edit operations applied to the copy (see confluence_edit_page)",
-              "items": {
-                "type": "object"
-              }
-            },
-            "includeChildren": {
-              "type": "boolean",
-              "description": "Copy the page and all its descendants"
-            },
-            "titlePrefix": {
+            "expand": {
               "type": "string",
-              "description": "Tree copy: prefix for every copied title (default 'Copy of ' when copying into the same space)"
+              "description": "Jira expand tokens, comma-separated (e.g. changelog)"
             },
-            "titleSearch": {
+            "responseContentFormat": {
               "type": "string",
-              "description": "Tree copy: text to replace in every copied title"
-            },
-            "titleReplace": {
-              "type": "string",
-              "description": "Tree copy: replacement text"
-            },
-            "copyAttachments": {
-              "type": "boolean",
-              "description": "Default true"
-            },
-            "copyLabels": {
-              "type": "boolean",
-              "description": "Default true"
-            },
-            "copyPermissions": {
-              "type": "boolean",
-              "description": "Default false (restrictions are not copied)"
-            },
-            "dryRun": {
-              "type": "boolean",
-              "description": "Single-page copy: validate and preview, create nothing"
-            },
-            "taskId": {
-              "type": "string",
-              "description": "Check the status of a running tree copy (other inputs are ignored)"
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "confluence_create_page",
-        "displayName": "Confluence: Create page",
-        "toolReferenceName": "confluenceCreate",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Create page",
-        "modelDescription": "Create a Confluence page as an UNPUBLISHED DRAFT. Nothing is published until the user opens the draft in Confluence and presses Publish; this tool cannot publish, so give the user the returned url. body is markdown by default (headings, lists, tables, links, code blocks → code macro); set bodyFormat=storage to send Confluence XHTML (for macros/panels). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). The draft can still be changed with confluence_edit_page / confluence_update_page. Live docs cannot be created here: they have no draft step.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "spaceKey": {
-              "type": "string",
-              "description": "Space key"
-            },
-            "spaceId": {
-              "type": "string",
-              "description": "Space id"
-            },
-            "parentId": {
-              "type": "string",
-              "description": "Parent page or folder id"
-            },
-            "title": {
-              "type": "string",
-              "description": "Page title"
-            },
-            "body": {
-              "type": "string",
-              "description": "Page body (markdown by default)"
-            },
-            "bodyFormat": {
-              "type": "string",
-              "description": "markdown (default) or storage",
+              "description": "Format of rich-text bodies in the result: html (default) keeps everything (mentions, statuses, panels, media, tables); markdown is for plain reading and lists what it lost in lostFeatures.",
               "enum": [
-                "markdown",
-                "storage"
+                "html",
+                "markdown"
               ]
             }
           },
           "required": [
-            "title",
-            "body"
+            "issueIdOrKey"
           ]
         }
       },
       {
-        "name": "confluence_create_content",
-        "displayName": "Confluence: Create folder / whiteboard / database",
-        "toolReferenceName": "confluenceCreateContent",
+        "name": "searchJiraIssuesUsingJql",
+        "displayName": "Jira: Search issues (JQL)",
+        "toolReferenceName": "searchJiraIssuesUsingJql",
         "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
+        "icon": "$(issues)",
         "tags": [
           "atlassian",
-          "confluence",
-          "write"
+          "jira",
+          "read"
         ],
-        "userDescription": "Confluence: Create folder / whiteboard / database",
-        "modelDescription": "Create an empty folder, whiteboard or database in the Confluence content tree (for pages use confluence_create_page). Give spaceKey (or spaceId) and optionally parentId (a page or a folder). A whiteboard can start from a template (templateKey). The content of whiteboards and databases cannot be read or edited through the API.",
+        "userDescription": "Jira: Search issues (JQL)",
+        "modelDescription": "Search Jira issues with JQL, e.g. project = PROJ AND status = \"In Progress\" ORDER BY updated DESC, or across projects: text ~ \"rollback\" AND updated >= -30d. JQL must be bounded (a project, a date range, an assignee …). Users are named by accountId: use currentUser() or look one up with the operation lookupJiraAccountId. Returns a compact row per issue; fields adds fields by name or id (add \"description\" to get descriptions). Page with nextPageToken until isLast is true. For one known issue use getJiraIssue.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "type": {
+            "jql": {
               "type": "string",
-              "description": "What to create",
-              "enum": [
-                "folder",
-                "whiteboard",
-                "database"
-              ]
+              "description": "JQL query"
             },
-            "title": {
-              "type": "string",
-              "description": "Title"
-            },
-            "spaceKey": {
-              "type": "string",
-              "description": "Space key"
-            },
-            "spaceId": {
-              "type": "string",
-              "description": "Space id"
-            },
-            "parentId": {
-              "type": "string",
-              "description": "Parent page or folder id"
-            },
-            "templateKey": {
-              "type": "string",
-              "description": "Whiteboard template, e.g. kanban-board, flow-chart, simple-retrospective, swot-analysis, timeline"
-            }
-          },
-          "required": [
-            "type",
-            "title"
-          ]
-        }
-      },
-      {
-        "name": "confluence_update_page",
-        "displayName": "Confluence: Replace page body",
-        "toolReferenceName": "confluenceUpdate",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Replace page body",
-        "modelDescription": "Rename a Confluence page, or replace its WHOLE body. To rename, give title and leave body out: the body stays as it is. To rewrite a page completely give body (markdown by default or bodyFormat=storage); for any smaller change use confluence_edit_page. Rich elements not in your body are lost (macros, images, @mentions; the result lists what was removed); an empty body is refused. expectedVersion is required: the version returned by your last read; if the page changed since, the update is refused and you must read it again. For an unpublished draft also pass expectedLastModified (lastModified of your last read). An unpublished draft stays a draft: this tool cannot publish, the user does that in Confluence.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page id"
-            },
-            "body": {
-              "type": "string",
-              "description": "New full body. Leave out to change only the title"
-            },
-            "bodyFormat": {
-              "type": "string",
-              "description": "markdown (default) or storage",
-              "enum": [
-                "markdown",
-                "storage"
-              ]
-            },
-            "title": {
-              "type": "string",
-              "description": "New title (optional)"
-            },
-            "expectedVersion": {
-              "type": "number",
-              "description": "Version returned by your last read of the page; the update is refused if the page changed since"
-            },
-            "expectedLastModified": {
-              "type": "string",
-              "description": "Unpublished drafts only: lastModified returned by your last read of the draft; the update is refused if the draft was saved since"
-            },
-            "versionMessage": {
-              "type": "string",
-              "description": "Version comment"
-            }
-          },
-          "required": [
-            "pageId",
-            "expectedVersion"
-          ]
-        }
-      },
-      {
-        "name": "confluence_add_comment",
-        "displayName": "Confluence: Add comment",
-        "toolReferenceName": "confluenceComment",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Add comment",
-        "modelDescription": "Comment on a Confluence page or blog post. body is markdown by default or bodyFormat=storage. Three modes: footer comment (pageId only); reply to an existing footer or inline comment (parentCommentId, from confluence_get_comments); inline comment anchored to text on the page (pageId + inlineText: plain text exactly as shown on the page, within one paragraph, not inside a code block; inlineOccurrence picks which match when the text appears several times).",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page or blog post id (or its Cloud URL); not needed for a reply"
-            },
-            "body": {
-              "type": "string",
-              "description": "Comment text"
-            },
-            "bodyFormat": {
-              "type": "string",
-              "description": "markdown (default) or storage",
-              "enum": [
-                "markdown",
-                "storage"
-              ]
-            },
-            "parentCommentId": {
-              "type": "string",
-              "description": "Reply to this comment id"
-            },
-            "inlineText": {
-              "type": "string",
-              "description": "Make it an inline comment on this text of the page"
-            },
-            "inlineOccurrence": {
-              "type": "number",
-              "description": "Which occurrence of inlineText to anchor to (1-based, default 1)"
-            }
-          },
-          "required": [
-            "body"
-          ]
-        }
-      },
-      {
-        "name": "confluence_set_labels",
-        "displayName": "Confluence: Add / remove labels",
-        "toolReferenceName": "confluenceLabels",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Add / remove labels",
-        "modelDescription": "Add and/or remove labels on a Confluence page or blog post. Labels are lower-case words without spaces. Returns the labels after the change.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
-            },
-            "add": {
+            "fields": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Labels to add"
+              "description": "Extra fields per issue, by name or id (e.g. \"description\", \"Story Points\")"
             },
-            "remove": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Labels to remove"
-            }
-          },
-          "required": [
-            "pageId"
-          ]
-        }
-      },
-      {
-        "name": "confluence_move_page",
-        "displayName": "Confluence: Move page",
-        "toolReferenceName": "confluenceMove",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Move page",
-        "modelDescription": "Move a Confluence page (with its children) in the page tree. position=append (default) makes it the last child of targetId; before / after place it next to targetId as a sibling. The target may be a folder (append) or in another space. The page id does not change.",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page to move (id or Cloud URL)"
+            "maxResults": {
+              "type": "number",
+              "description": "Issues per page (1-100, default 50)"
             },
-            "targetId": {
+            "nextPageToken": {
               "type": "string",
-              "description": "Target page id / Cloud URL, or a folder id"
+              "description": "Token of a previous result, for the next page"
             },
-            "position": {
+            "responseContentFormat": {
               "type": "string",
-              "description": "append (default), before or after",
+              "description": "Format of rich-text bodies in the result: html (default) keeps everything (mentions, statuses, panels, media, tables); markdown is for plain reading and lists what it lost in lostFeatures.",
               "enum": [
-                "append",
-                "before",
-                "after"
+                "html",
+                "markdown"
               ]
             }
           },
           "required": [
-            "pageId",
-            "targetId"
+            "jql"
           ]
         }
       },
       {
-        "name": "confluence_restore_version",
-        "displayName": "Confluence: Restore page version",
-        "toolReferenceName": "confluenceRestore",
+        "name": "createJiraIssue",
+        "displayName": "Jira: Create issue",
+        "toolReferenceName": "createJiraIssue",
         "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
+        "icon": "$(issues)",
         "tags": [
           "atlassian",
-          "confluence",
+          "jira",
           "write"
         ],
-        "userDescription": "Confluence: Restore page version",
-        "modelDescription": "Roll a Confluence page or blog post back to an earlier version. Nothing is lost: the old content is saved as a NEW version on top of the history. List versions with confluence_get_page_info and inspect one with confluence_get_page version=N first.",
+        "userDescription": "Jira: Create issue",
+        "modelDescription": "Create a Jira issue. description is HTML by default (plain text is fine; for panels, tables, mentions and statuses use the HTML of the format guide: executeRead name=getContentFormatGuide inputs={toolName:\"createJiraIssue\"}) or markdown with contentFormat=markdown. additional_fields sets other fields by name or id in the shape Jira expects, e.g. {\"Story Points\": 8, \"components\": [{\"name\": \"Backend\"}]}. assignee is an accountId (look it up with the operation lookupJiraAccountId). Issue types of a project: operation listJiraProjectIssueTypesMetadata.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "pageId": {
+            "projectKey": {
               "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
+              "description": "Project key (e.g. PROJ)"
             },
-            "version": {
+            "summary": {
+              "type": "string",
+              "description": "Summary"
+            },
+            "issueType": {
+              "type": "string",
+              "description": "Issue type name (e.g. Task, Bug, Story, Epic)"
+            },
+            "description": {
+              "type": "string",
+              "description": "Description (HTML by default)"
+            },
+            "contentFormat": {
+              "type": "string",
+              "description": "Format of the text you send: html (default; the HTML of the format guide, plain text is fine too) or markdown (plain text formatting only).",
+              "enum": [
+                "html",
+                "markdown"
+              ]
+            },
+            "assignee": {
+              "type": "string",
+              "description": "Account id of the assignee"
+            },
+            "parent": {
+              "type": "string",
+              "description": "Parent issue key (for sub-tasks and child issues)"
+            },
+            "priority": {
+              "type": "string",
+              "description": "Priority name (e.g. High)"
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Labels"
+            },
+            "additional_fields": {
+              "type": "object",
+              "description": "Other fields: { field name or id: value in Jira's shape }"
+            }
+          },
+          "required": [
+            "projectKey",
+            "summary",
+            "issueType"
+          ]
+        }
+      },
+      {
+        "name": "editJiraIssue",
+        "displayName": "Jira: Edit issue",
+        "toolReferenceName": "editJiraIssue",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(issues)",
+        "tags": [
+          "atlassian",
+          "jira",
+          "write"
+        ],
+        "userDescription": "Jira: Edit issue",
+        "modelDescription": "Edit fields of a Jira issue. fields is { field name or id: new value }; every field is set, not appended (send the full list for labels, components …); null clears a field. description and environment (and text-area custom fields) take text: HTML by default, or markdown with contentFormat=markdown. To change part of a rich description, read it with getJiraIssue (HTML), change that HTML and send it back, so mentions, media and panels stay. assignee / reporter take { accountId }. Change the status with transitionJiraIssue.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "issueIdOrKey": {
+              "type": "string",
+              "description": "Issue key (PROJ-123), id or URL"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Fields to set: { field name or id: value }"
+            },
+            "contentFormat": {
+              "type": "string",
+              "description": "Format of the text you send: html (default; the HTML of the format guide, plain text is fine too) or markdown (plain text formatting only).",
+              "enum": [
+                "html",
+                "markdown"
+              ]
+            }
+          },
+          "required": [
+            "issueIdOrKey",
+            "fields"
+          ]
+        }
+      },
+      {
+        "name": "transitionJiraIssue",
+        "displayName": "Jira: Transition issue",
+        "toolReferenceName": "transitionJiraIssue",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(issues)",
+        "tags": [
+          "atlassian",
+          "jira",
+          "write"
+        ],
+        "userDescription": "Jira: Transition issue",
+        "modelDescription": "Move a Jira issue through its workflow. Give transitionId, or transitionName (the name of the transition, or of the status it leads to); list what is possible now with the operation listJiraIssueTransitions. fields sets fields the transition screen asks for (e.g. {\"resolution\": {\"name\": \"Done\"}}). Returns the status the issue landed in. Add a comment with addOrEditJiraIssueComment, not here.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "issueIdOrKey": {
+              "type": "string",
+              "description": "Issue key (PROJ-123), id or URL"
+            },
+            "transitionId": {
+              "type": "string",
+              "description": "Transition id (from listJiraIssueTransitions)"
+            },
+            "transitionName": {
+              "type": "string",
+              "description": "Name of the transition, or of the target status"
+            },
+            "fields": {
+              "type": "object",
+              "description": "Field values the transition needs"
+            }
+          },
+          "required": [
+            "issueIdOrKey"
+          ]
+        }
+      },
+      {
+        "name": "addOrEditJiraIssueComment",
+        "displayName": "Jira: Add or edit comment",
+        "toolReferenceName": "addOrEditJiraIssueComment",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(issues)",
+        "tags": [
+          "atlassian",
+          "jira",
+          "write"
+        ],
+        "userDescription": "Jira: Add or edit comment",
+        "modelDescription": "Add a comment to a Jira issue, or edit one: omit commentId to add, pass one (from listJiraIssueComments) to replace that comment's whole body. commentBody is HTML by default (plain text is fine; mentions, panels, tables: the HTML of the format guide) or markdown with contentFormat=markdown. To edit a rich comment, read it as HTML, change it and send it back. Returns the commentId.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "issueIdOrKey": {
+              "type": "string",
+              "description": "Issue key (PROJ-123), id or URL"
+            },
+            "commentBody": {
+              "type": "string",
+              "description": "The comment (HTML by default)"
+            },
+            "commentId": {
+              "type": "string",
+              "description": "Edit this existing comment instead of adding one"
+            },
+            "contentFormat": {
+              "type": "string",
+              "description": "Format of the text you send: html (default; the HTML of the format guide, plain text is fine too) or markdown (plain text formatting only).",
+              "enum": [
+                "html",
+                "markdown"
+              ]
+            },
+            "commentVisibility": {
+              "type": "object",
+              "description": "Restrict who sees it: { \"type\": \"group\" | \"role\", \"value\": \"<name>\" }"
+            }
+          },
+          "required": [
+            "issueIdOrKey",
+            "commentBody"
+          ]
+        }
+      },
+      {
+        "name": "listJiraIssueComments",
+        "displayName": "Jira: List comments",
+        "toolReferenceName": "listJiraIssueComments",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(issues)",
+        "tags": [
+          "atlassian",
+          "jira",
+          "read"
+        ],
+        "userDescription": "Jira: List comments",
+        "modelDescription": "List the comments of a Jira issue, oldest first by default. Page with startAt until isLast is true; total is the full count. A comment with parentId is a reply to that comment. Each comment reports a visibility restriction if it has one. Bodies come as HTML by default (keeps mentions, media, panels).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "issueIdOrKey": {
+              "type": "string",
+              "description": "Issue key (PROJ-123), id or URL"
+            },
+            "maxResults": {
               "type": "number",
-              "description": "Version number to restore"
+              "description": "Comments per page (1-100, default 50)"
             },
-            "message": {
+            "startAt": {
+              "type": "number",
+              "description": "Index of the first comment (default 0)"
+            },
+            "orderBy": {
               "type": "string",
-              "description": "Version comment (default: 'Restored version N')"
+              "description": "created (oldest first, default) or -created (newest first)",
+              "enum": [
+                "created",
+                "-created",
+                "+created"
+              ]
             },
-            "restoreTitle": {
-              "type": "boolean",
-              "description": "Also restore the title of that version (default false)"
+            "responseContentFormat": {
+              "type": "string",
+              "description": "Format of rich-text bodies in the result: html (default) keeps everything (mentions, statuses, panels, media, tables); markdown is for plain reading and lists what it lost in lostFeatures.",
+              "enum": [
+                "html",
+                "markdown"
+              ]
             }
           },
           "required": [
-            "pageId",
-            "version"
+            "issueIdOrKey"
           ]
         }
       },
       {
-        "name": "confluence_upload_attachment",
-        "displayName": "Confluence: Upload attachment",
-        "toolReferenceName": "confluenceUpload",
-        "canBeReferencedInPrompt": true,
-        "icon": "$(book)",
-        "tags": [
-          "atlassian",
-          "confluence",
-          "write"
-        ],
-        "userDescription": "Confluence: Upload attachment",
-        "modelDescription": "Upload a local file as an attachment of a Confluence page or blog post. If an attachment with the same name exists, a new version of it is created. To show an uploaded image in the page, add storage XHTML <ac:image><ri:attachment ri:filename=\"name.png\"/></ac:image> with confluence_edit_page (contentFormat=storage).",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "pageId": {
-              "type": "string",
-              "description": "Page or blog post id (or its Cloud URL)"
-            },
-            "filePath": {
-              "type": "string",
-              "description": "Absolute path of the local file to upload"
-            },
-            "fileName": {
-              "type": "string",
-              "description": "Attachment name (default: the file's own name)"
-            },
-            "comment": {
-              "type": "string",
-              "description": "Attachment comment"
-            },
-            "minorEdit": {
-              "type": "boolean",
-              "description": "Do not notify watchers (default true)"
-            }
-          },
-          "required": [
-            "pageId",
-            "filePath"
-          ]
-        }
-      },
-      {
-        "name": "atlassian_resolve_link",
-        "displayName": "Atlassian: Resolve old/new link",
-        "toolReferenceName": "resolveLink",
+        "name": "atlassianUserInfo",
+        "displayName": "Atlassian: Current user",
+        "toolReferenceName": "atlassianUserInfo",
         "canBeReferencedInPrompt": true,
         "icon": "$(link)",
         "tags": [
           "atlassian",
+          "read"
+        ],
+        "userDescription": "Atlassian: Current user",
+        "modelDescription": "The current user's Atlassian account: accountId, display name, email. Use the accountId for \"me\" in assignments and mentions.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
+      },
+      {
+        "name": "getAccessibleAtlassianResources",
+        "displayName": "Atlassian: Site",
+        "toolReferenceName": "getAccessibleAtlassianResources",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(link)",
+        "tags": [
           "atlassian",
           "read"
         ],
-        "userDescription": "Atlassian: Resolve old/new link",
-        "modelDescription": "Translate a Jira or Confluence link, including links from the old Data Center site, to the current Cloud object. Jira keys carry over (ABC-123 stays ABC-123). Confluence page ids do NOT carry over: links like /display/SPACE/Title are resolved by space + title; links like viewpage.action?pageId=N are resolved by title only if a title is known.",
+        "userDescription": "Atlassian: Site",
+        "modelDescription": "The Atlassian site these tools work on (url, name, cloudId). The tools always use this one site, set by the user in the extension settings, so no cloudId has to be passed to them.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        }
+      },
+      {
+        "name": "discover",
+        "displayName": "Atlassian: Find an operation",
+        "toolReferenceName": "discover",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(link)",
+        "tags": [
+          "atlassian",
+          "read"
+        ],
+        "userDescription": "Atlassian: Find an operation",
+        "modelDescription": "Find Atlassian operations that are not tools of their own (32 operations for Confluence and Jira: comments, attachments, versions, labels, the page tree, spaces, tasks, moving and copying pages, Jira transitions, users, projects, issue types, fields, and the content format guide). Describe what you want to do as a verb plus the object and the product (\"list confluence comments\", \"upload attachment\", \"jira transitions\"). Returns up to 5 matches with the exact name, the inputs, and the execute tool to run it with; further matches by name only.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "url": {
+            "query": {
               "type": "string",
-              "description": "Any Jira/Confluence URL (Cloud or old Data Center)"
-            },
-            "title": {
-              "type": "string",
-              "description": "Page title, if known (helps old pageId links)"
+              "description": "What you want to do, e.g. \"reply to a confluence comment\""
             }
           },
           "required": [
-            "url"
+            "query"
+          ]
+        }
+      },
+      {
+        "name": "executeRead",
+        "displayName": "Atlassian: Run a read operation",
+        "toolReferenceName": "executeRead",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(link)",
+        "tags": [
+          "atlassian",
+          "read"
+        ],
+        "userDescription": "Atlassian: Run a read operation",
+        "modelDescription": "Run a read-only Atlassian operation by name. Only use an operation name from discover results: never guess one. Pass the operation's parameters in inputs, with the input names exactly as discover shows them. The format guide for writing bodies is an operation too: name=getContentFormatGuide, inputs={toolName}.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Operation name, from discover"
+            },
+            "inputs": {
+              "type": "object",
+              "description": "The operation's parameters, as a flat object"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "executeWrite",
+        "displayName": "Atlassian: Run a write operation",
+        "toolReferenceName": "executeWrite",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(link)",
+        "tags": [
+          "atlassian",
+          "write"
+        ],
+        "userDescription": "Atlassian: Run a write operation",
+        "modelDescription": "Run a write (creates or updates data) Atlassian operation by name. Only use an operation name from discover results: never guess one. Pass the operation's parameters in inputs, with the input names exactly as discover shows them. The user is asked to confirm before it runs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Operation name, from discover"
+            },
+            "inputs": {
+              "type": "object",
+              "description": "The operation's parameters, as a flat object"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "executeDestructive",
+        "displayName": "Atlassian: Run a destructive operation",
+        "toolReferenceName": "executeDestructive",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(link)",
+        "tags": [
+          "atlassian",
+          "write"
+        ],
+        "userDescription": "Atlassian: Run a destructive operation",
+        "modelDescription": "Run a destructive (removes or undoes data) Atlassian operation by name. Only use an operation name from discover results: never guess one. Pass the operation's parameters in inputs, with the input names exactly as discover shows them. The user is asked to confirm before it runs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "Operation name, from discover"
+            },
+            "inputs": {
+              "type": "object",
+              "description": "The operation's parameters, as a flat object"
+            }
+          },
+          "required": [
+            "name"
           ]
         }
       }
@@ -1275,10 +832,8 @@
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
     "release": "node scripts/release.mjs",
     "smoke": "node scripts/build.mjs && node dist/smoke.js",
-    "test": "esbuild test/storage.test.ts test/tools.test.ts --bundle --platform=node --outdir=dist --log-level=warning && node dist/storage.test.js && node dist/tools.test.js",
-    "e2e": "esbuild test/e2e.ts --bundle --platform=node --outfile=dist/e2e.js --log-level=warning && node dist/e2e.js",
-    "e2e:copy": "esbuild test/e2e-copy.ts --bundle --platform=node --outfile=dist/e2e-copy.js --log-level=warning && node dist/e2e-copy.js",
-    "e2e:draft": "esbuild test/e2e-draft.ts --bundle --platform=node --outfile=dist/e2e-draft.js --log-level=warning && node dist/e2e-draft.js"
+    "test": "esbuild test/adf.test.ts test/tools.test.ts --bundle --platform=node --outdir=dist --log-level=warning && node dist/adf.test.js && node dist/tools.test.js",
+    "e2e": "esbuild test/e2e.ts --bundle --platform=node --outfile=dist/e2e.js --log-level=warning && node dist/e2e.js"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -1289,6 +844,7 @@
     "typescript": "^5.6.0"
   },
   "dependencies": {
+    "entities": "^6.0.1",
     "htmlparser2": "^10.1.0",
     "marked": "^15.0.12",
     "turndown": "^7.2.0"

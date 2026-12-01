@@ -18,7 +18,7 @@ const GUIDANCE: Record<number, string> = {
   400: "The request was rejected. Check the input values (JQL/CQL syntax, ids, field names).",
   401: "Authentication failed. The API token is missing, wrong, revoked or expired. Ask the user to run 'Atlassian Tools: Set API Token'.",
   403: "The account has no permission for this action, or the org blocks API tokens.",
-  404: "Not found OR not visible to this account (Atlassian returns 404 for both). IDs from the old Data Center site do not exist on Cloud; use atlassian_resolve_link or search by title/key.",
+  404: "Not found OR not visible to this account (Atlassian returns 404 for both). IDs from the old Data Center site do not exist on Cloud; use the operation resolveLegacyLink (through executeRead) or search by title/key.",
   409: "Conflict: the content was changed by someone else (version mismatch). Re-read it and retry.",
   410: "This endpoint was removed on Cloud.",
   429: "Rate limited by Atlassian. Wait and retry with fewer calls.",
@@ -34,7 +34,7 @@ export type Query = Record<string, string | number | boolean | undefined | strin
 export class AtlassianClient {
   readonly site: string;
   private auth: string;
-  private fieldCache?: Promise<Array<{ id: string; name: string; custom: boolean; schema?: { type?: string } }>>;
+  private fieldCache?: Promise<Array<{ id: string; name: string; custom: boolean; schema?: { type?: string; custom?: string } }>>;
 
   constructor(public cfg: ClientConfig) {
     this.site = cfg.siteUrl.replace(/\/+$/, "");
